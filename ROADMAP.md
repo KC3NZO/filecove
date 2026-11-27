@@ -22,6 +22,7 @@ None left. The file manager's own gaps are closed; what's still open for it is s
 
 #### Optional
 - [ ] A menu tall enough to scroll puts its scrollbar padding on the wrong side, right to left.
+- [ ] **new:** "Show in folder" for an upload the adapter said is in another folder (`UploadResult.trail`): the row says where it is, but the button isn't offered, as a trail isn't made a location yet (see "Not yet" in `uploads.md`).
 
 #### Done
 
@@ -173,6 +174,7 @@ Tests, moving entries to another adapter's trash (each backend's trash holds its
 - [ ] `renderAsset` for the selected column's rows and the asset view's picture, should apps want them to follow: they still show the name and thumbnail.
 
 #### Done
+- [x] An upload the backend answered with an asset it already had, or put in another group, seemed to vanish: arrivals were only looked for in the open level's listing, so its tile waited 10 s and went, and while picking nothing was selected. *Done 2026-11-26, from an app's list (a shop's backend matching uploads by checksum): `upload` may resolve with an `UploadResult` (`existing`, `trail` from the library's root or above it), which the media manager and `MediaPicker` say ("already in the library, in Schneider / Contactors"), select while picking with its own trail, and show from the upload panel's row ("Already there", where it is, and Show: the asset view, or in the picker its group with its tile focused); a copy between adapters doesn't take a file the backend had for one it made, so undoing it can't delete that. The playground's `?media&dedupe`. Not type-checked or run yet (see "Uploading" in `media-manager.md`).*
 - [x] Limiting the selection. *Done 2026-11-02: `maxChoices`, how many with `multiple`, the column and the choose bar saying "3 of 5", those not selected dimmed once there's no room, a range adding what fits; and `canSelect(asset, section, choices)`, the app's rule beside what's picked, such as one video at most, whose refusals show on their tiles. Too many from `defaultValue` stay, those past it or breaking the rule holding Choose back (see "Limiting the selection" in `media-manager.md`). The playground's `?max=` and `?oneVideo`.*
 - [x] Reordering the selected column. *Done 2026-10-27: by dragging, a long press on touch, and the keyboard (Space to pick one up, the arrows to move it), each step announced.*
 - [x] The backend's errors for the picks' fields. *Done 2026-10-31: `errors` (`FieldErrors`, public) takes what the app's backend answered as it came, by its own keys, a message or several each, as Laravel's validation errors are; a field's `errorKey({ index, entry })` names its key from the pick's place among those selected, its messages show under it, its control marked as wrong and described by them, and the pick's row in the list says how many of its fields have one (`mediaChoiceProblems`); a field the app draws reads `errors` and `index` from its params itself (`PropertyParams.errors`, `index`, `errorId`, and `error` for `render` too). The playground's Choose saves to a mock backend first (`mocks/mock-save.ts`).*
