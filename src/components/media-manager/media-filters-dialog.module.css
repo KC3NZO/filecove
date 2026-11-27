@@ -1,0 +1,158 @@
+/*
+ * Over the whole component, drawn inside it rather than portaled out, as a picker in an app's modal
+ * dialog would have its focus trapped away from a portal: the dim layer over all of it and the dialog
+ * in its middle, above the libraries' drawer and the selected column's overlay. Going, nothing in it
+ * takes a press, so the library is reached at once.
+ */
+.layer {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+
+    &[data-leaving="true"] {
+        pointer-events: none;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        &[data-leaving="true"] {
+            visibility: hidden;
+        }
+    }
+}
+
+.scrim {
+    position: absolute;
+    inset: 0;
+    background-color: var(--_fm-backdrop);
+    animation: fade-in 200ms;
+    -webkit-tap-highlight-color: transparent;
+
+    [data-leaving="true"] > & {
+        animation: fade-out 150ms forwards;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        animation: none;
+
+        [data-leaving="true"] > & {
+            animation: none;
+        }
+    }
+}
+
+/*
+ * Laid out as the kit's dialogs are: on the window's background with an outline, which shows its edge
+ * against a dark backdrop where a shadow doesn't, and in forced colors. Wider than the card, for rules
+ * of a field, an operator and a value in a row, at most as tall as the component leaves it, its form
+ * scrolling inside. An app makes it wider through `.fm-media-filters-dialog`.
+ */
+.dialog {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: min(36rem, 100%);
+    max-height: 100%;
+    border: 1px solid var(--_fm-divider);
+    border-radius: calc(var(--_fm-radius) * 3);
+    overflow: hidden;
+    background-color: var(--_fm-background);
+    color: var(--_fm-text);
+    box-shadow: var(--_fm-shadow-24);
+    outline: none;
+    animation: pop 200ms cubic-bezier(0.2, 0, 0, 1);
+
+    &:focus-visible {
+        outline: 2px solid var(--_fm-primary);
+        outline-offset: -2px;
+    }
+
+    &[data-leaving="true"] {
+        animation: lift 150ms cubic-bezier(0.3, 0, 1, 1) forwards;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        animation: none;
+
+        &[data-leaving="true"] {
+            animation: none;
+        }
+    }
+}
+
+@keyframes fade-in {
+    from {
+        opacity: 0;
+    }
+}
+
+@keyframes fade-out {
+    to {
+        opacity: 0;
+        visibility: hidden;
+    }
+}
+
+@keyframes pop {
+    from {
+        opacity: 0;
+        scale: 0.96;
+    }
+}
+
+@keyframes lift {
+    to {
+        opacity: 0;
+        scale: 0.98;
+        visibility: hidden;
+    }
+}
+
+/* As the kit's dialog title. */
+.title {
+    flex-shrink: 0;
+    margin: 0;
+    padding: 16px 24px 8px;
+    font-size: 1.25rem;
+    font-weight: 500;
+    line-height: 1.6;
+}
+
+/* Less below than around, as `MediaFields`' last group keeps room of its own under it. */
+.body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px 24px;
+}
+
+/* Clear all at the start, Cancel and Apply at the end, and why Apply is held between, wrapping if need be. */
+.foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    padding: 8px 12px;
+    border-top: 1px solid;
+    border-color: var(--_fm-divider);
+}
+
+.clear {
+    margin-inline-end: auto;
+}
+
+.note {
+    flex: 1 1 10rem;
+    min-width: 0;
+}
+
+.buttons {
+    display: flex;
+    gap: 8px;
+    margin-inline-start: auto;
+}

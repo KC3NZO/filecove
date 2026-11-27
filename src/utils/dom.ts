@@ -1,3 +1,49 @@
+/**
+ * The first control inside an element that takes the focus from the keyboard, as a form of the app's
+ * draws it, or else the element itself.
+ */
+export const firstFocusable = (root: HTMLElement) =>
+    root.querySelector<HTMLElement>(
+        'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ) ?? root;
+
+const TABBABLE =
+    'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]';
+
+/** What Tab reaches inside an element, in order: in the Tab order, shown and not inert. */
+export const tabbables = (root: HTMLElement) =>
+    Array.from(root.querySelectorAll<HTMLElement>(TABBABLE)).filter(
+        (element) => element.tabIndex >= 0 && element.getClientRects().length > 0 && !element.closest("[inert]"),
+    );
+
+/**
+ * Keeps Tab and Shift+Tab inside an element, as a modal dialog does, going round from its last to
+ * its first and back. Only for a press inside it, as what an app's form portals out still bubbles
+ * through it.
+ */
+export const keepTabIn = (
+    root: HTMLElement,
+    event: Pick<KeyboardEvent, "key" | "shiftKey" | "target" | "defaultPrevented" | "preventDefault">,
+) => {
+    if (event.key !== "Tab" || event.defaultPrevented || !(event.target instanceof Node) || !root.contains(event.target)) {
+        return;
+    }
+
+    const reached = tabbables(root);
+    const first = reached[0];
+    const last = reached[reached.length - 1];
+
+    if (!first || !last) {
+        event.preventDefault();
+    } else if (event.shiftKey && (event.target === first || event.target === root)) {
+        event.preventDefault();
+        last.focus();
+    } else if (!event.shiftKey && event.target === last) {
+        event.preventDefault();
+        first.focus();
+    }
+};
+
 /** The nearest ancestor of an element that scrolls vertically, or null when none does. */
 export const scrollParent = (element: HTMLElement) => {
     for (let node = element.parentElement; node; node = node.parentElement) {

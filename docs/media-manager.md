@@ -88,6 +88,73 @@ A click goes into a group; the header shows the path walked, any part of which g
 - **`createGroups`** (`true`, or a function of the parent group) shows New group, made with the adapter's `createFolder` from a name, or from **`groupForm`** with the adapter's `createGroup`. `groupForm` with `updateGroup` gives a group's details an Edit.
 - **`selectGroups`** lets groups be picked as assets are, a whole album; `onChoose` hands the group back for your backend to expand.
 
+## Searching and filtering
+
+The header's search (or Ctrl+F) looks from the open level down. With the adapter's `search`, it asks your backend, with the open group's id as `rootId`, a moment after the typing stops, and shows the matches in your order, each found below the level saying which group it's in; groups may be among them. Without `search`, it filters the open level by name.
+
+**Filters** narrow it by what your assets are, beside the name: "certificates in German", "only the pictures we may use commercially". A library's `filterForm` is a form as its other forms are, so its fields can follow each other, and `MediaFields` draws them from the same definitions properties use. Its `chips` name what's set, for the chips under the header:
+
+```tsx
+import { MediaFields } from "filecove";
+import type { MediaFilterForm, MediaSection } from "filecove";
+
+const TYPES = { datasheet: "Datasheet", certificate: "Certificate" };
+const LANGUAGES = { en: "English", de: "German" };
+
+const documentFilters: MediaFilterForm = {
+    defaults: { languages: [] },   // nothing set
+    render: (form) => (
+        <MediaFields
+            {...form}
+            groups={[
+                {
+                    id: "filters",
+                    properties: [
+                        { field: "type", label: "Type", type: "string", options: [
+                            { value: "datasheet", label: "Datasheet" },
+                            { value: "certificate", label: "Certificate" },
+                        ] },
+                        { field: "languages", label: "Language", type: "string", multiple: true, options: [
+                            { value: "en", label: "English" },
+                            { value: "de", label: "German" },
+                        ] },
+                    ],
+                },
+            ]}
+        />
+    ),
+    // One chip a filter, or a value of a list; each says what the form holds without it.
+    chips: ({ values }) => [
+        ...(values.type
+            ? [{ key: "type", label: TYPES[values.type as keyof typeof TYPES], remove: ({ type, ...rest }) => rest }]
+            : []),
+        ...(values.languages as string[]).map((language) => ({
+            key: `language/${language}`,
+            label: LANGUAGES[language as keyof typeof LANGUAGES],
+            remove: (current) => ({
+                ...current,
+                languages: (current.languages as string[]).filter((each) => each !== language),
+            }),
+        })),
+    ],
+};
+
+const docs: MediaSection = {
+    id: "docs", label: "Documents", kind: "document", rootId: "/documents",
+    filterForm: () => documentFilters,
+};
+```
+
+- **The Filters button** shows beside the search's where the library has a form and the adapter has `search`, with how many are set in a badge. It opens the form in a card dropping from it over the results, which change behind it. Changes apply as typing does, a moment after the last, so there's nothing to submit; Clear all puts them back to `defaults`, and a press outside the card, Escape or the button folds it away, keeping them. The card is drawn inside the component, not portaled out, so a picker in your own modal dialog keeps the focus.
+- **A dialog instead of the card**: pass `filtersVariant="dialog"` (on `MediaManager` or `MediaPicker`) for the form in a dialog over the whole component, wider than the card (36rem; make it wider through `.fm-media-filters-dialog`), the rest of the component out of reach while it's open. It's for a form too big for a card, such as rules of a field, an operator and a value, or one whose half-finished changes shouldn't search: what's changed in it applies only with its **Apply**, held back while `ready` says no, with why beside it; Clear all clears what it holds; Cancel, Escape or a press around it leaves the filters as they were. A form that needs one way wherever it's used says so itself, `variant: "dialog"` on the `MediaFilterForm`, which comes before the prop. The dialog is drawn inside the component too, covering it rather than the page.
+- **`chips(state)`** names the filters set, each as `{ key, label, remove }`, `remove` being what the form holds without it. They show as chips in a row under the header while any is set, each removing its filter when pressed, beside Clear all, so what narrows the results shows with the card folded away. Without `chips`, only the badge says how many are set, as the media manager can't read your values.
+- **They go to `search` as `options.filters`**, what the form holds, by your keys, and the results are what your backend finds from the open level down that they let through. With a filter set and nothing typed, `search` is called with an empty `query`: return everything below the root the filters let through. What they mean is your backend's; the media manager never reads them. Return groups only if your filters can say something about them.
+- **`defaults` are nothing set.** The badge counts your `chips`, or without them the fields whose values differ from their defaults, an empty text or list counting as nothing, so give a checkbox's default as `false`. `count(state)` counts them yourself instead.
+- **`ready(state)`** holds what's set back until it can be applied, saying why at the card's foot, such as a range whose first day comes after the last; what was applied before stays meanwhile. In the dialog, it holds Apply back instead.
+- **`filterForm(group)`** is handed the group open, or `null` at the root, so a group of datasheets can filter by what only they have, or return `null` for none there.
+- **They're part of the search, not of its field**: setting them runs the search without opening the field, the chips saying what's set, and closing the field (Escape, ✕ with nothing typed, the search button) clears only what's typed. Clear all, removing their chips, or going to another level or library clears them, as `apiRef.closeSearch()` does, which ends the whole search. A controlled `search` holds them as `{ query, filters }`, the field showing while `query` isn't empty or the user opened it, and `apiRef.search(query, filters)` sets both. `MediaPicker` offers a library's filters too.
+- Your `slots.noResults` is handed the applied `filters` beside `query`, to say nothing matched them, or to offer clearing them.
+
 ## What an asset shows: properties
 
 An asset opens in the library's place (its tile's Open button, or Alt+Enter), showing it by your previewers and its fields by your definitions. The adapter's `properties` hands over plain values, and you define what's shown, as a data grid's columns read a row:
@@ -171,6 +238,7 @@ interface MediaForm<P> {
 | `uploadForm(files)` | a library | what the backend should make of the files: optimize, convert, stream as HLS |
 | `processForm(asset)` | a library | what to make of an asset again |
 | `groupForm({ group, parent })` | a library | a group's own fields |
+| `filterForm(group)` | a library | what the search is narrowed by (see [Searching and filtering](#searching-and-filtering)) |
 
 The media manager keeps the values and never reads them, so a form follows itself in plain code: a field turned off while another is, what it held dropped.
 
@@ -303,7 +371,7 @@ As the file manager's, each can be controlled:
 |---|---|
 | The library and group open | `location`, `defaultLocation`, `onLocationChange` |
 | What's shown in the library's place | `viewed`, `defaultViewed`, `onViewedChange` |
-| The search | `search`, `defaultSearch`, `onSearchChange` |
+| The search and its filters | `search`, `defaultSearch`, `onSearchChange` (`{ query, filters }`, or `null` while closed) |
 | Each library's layout | `layout`, `defaultLayout`, `onLayoutChange` |
 | What's selected | `value`, `defaultValue`, `onChange` |
 
@@ -331,7 +399,7 @@ import { MediaPicker } from "filecove";
 </Dialog>;
 ```
 
-It takes `multiple`, `maxChoices`, `canSelect`, `selectGroups`, `pickForm` (which adds the selected column), `value`, `defaultValue` (as `{ asset, values? }`), `onChange`, `slots`, `slotProps`, `relistAfter`, `limits`, `localeText` and `locale`. `allowUpload` lets the user upload into it; uploads still running are cancelled when it closes. `allowCreateGroups` adds New group, for uploads that want a group of their own: it's offered where the library's `createGroups` allows one, asks the library's `groupForm` (or only a name, through `createFolder`), and goes into the group once it's made, so the next upload lands there. There's no Move in the picker, so make the group first, then upload into it.
+It takes `multiple`, `maxChoices`, `canSelect`, `selectGroups`, `filtersVariant`, `pickForm` (which adds the selected column), `value`, `defaultValue` (as `{ asset, values? }`), `onChange`, `slots`, `slotProps`, `relistAfter`, `limits`, `localeText` and `locale`. `allowUpload` lets the user upload into it; uploads still running are cancelled when it closes. `allowCreateGroups` adds New group, for uploads that want a group of their own: it's offered where the library's `createGroups` allows one, asks the library's `groupForm` (or only a name, through `createFolder`), and goes into the group once it's made, so the next upload lands there. There's no Move in the picker, so make the group first, then upload into it.
 
 ### `MediaPicture`
 

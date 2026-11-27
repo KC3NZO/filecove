@@ -21,6 +21,7 @@ import type {
     FileAdapter,
     FileEntry,
     MediaChoice,
+    MediaFiltersVariant,
     MediaManagerLimits,
     MediaManagerLocaleText,
     MediaPickerValue,
@@ -114,6 +115,14 @@ export interface MediaPickerProps<V = Record<string, unknown>> extends RootAttri
      */
     allowCreateGroups?: boolean;
     /**
+     * How the library's filters (`MediaSection.filterForm`) show from the header's Filters button:
+     * `"card"`, dropping from it over the results, or `"dialog"`, over the whole picker, its foot
+     * included, applying what's changed only with its Apply, as `MediaManager`'s does. A form's own
+     * `variant` comes first. Both are drawn inside the picker, so one in an app's own modal dialog keeps
+     * the focus. `"card"` when omitted.
+     */
+    filtersVariant?: MediaFiltersVariant;
+    /**
      * The library's states drawn as the app's own components (`empty`, `noResults`, `error`,
      * `loading`), each in the box the picker's own takes. Keep them outside the app's component, as
      * one made while rendering starts over every time. See `MediaPickerSlots`.
@@ -198,6 +207,7 @@ const MediaPicker = <V,>({
     selectGroups = false,
     allowUpload = false,
     allowCreateGroups = false,
+    filtersVariant = "card",
     slots = NO_SLOTS,
     slotProps = NO_SLOT_PROPS,
     value,
@@ -254,6 +264,7 @@ const MediaPicker = <V,>({
                             selectGroups={selectGroups}
                             allowUpload={allowUpload}
                             allowCreateGroups={allowCreateGroups}
+                            filtersVariant={filtersVariant}
                             value={value as PickerFrameProps["value"]}
                             defaultValue={defaultValue as PickerFrameProps["defaultValue"]}
                             onChange={onChange as PickerFrameProps["onChange"]}

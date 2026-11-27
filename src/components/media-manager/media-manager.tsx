@@ -27,6 +27,7 @@ import type {
     MediaActionGroup,
     MediaAssetParams,
     MediaChoice,
+    MediaFiltersVariant,
     MediaLayouts,
     MediaLocation,
     MediaLocationChangeReason,
@@ -108,6 +109,14 @@ interface BaseProps<V> extends RootAttributes {
      * for one. A long-press still starts selecting on a touch screen. False when omitted.
      */
     disableDrag?: boolean;
+    /**
+     * How a library's filters (`MediaSection.filterForm`) show from the header's Filters button:
+     * `"card"`, dropping from it over the results, which change behind it as the filters do, or
+     * `"dialog"`, over the whole component, the rest of it out of reach, applying what's changed only
+     * with its Apply, for a form too big for the card or whose half-finished changes shouldn't search.
+     * A form's own `variant` comes first. Both are drawn inside the component. `"card"` when omitted.
+     */
+    filtersVariant?: MediaFiltersVariant;
     /**
      * The app's own actions in the header, for what the component leaves to it, such as reordering a
      * group. Those with an icon show as buttons, two at most and from the width the list of libraries
@@ -221,14 +230,17 @@ interface BaseProps<V> extends RootAttributes {
     /** Told what's shown in the library's place as it changes, with the groups it's in, or null. */
     onViewedChange?: (viewed: MediaViewed | null) => void;
     /**
-     * The search, for an app keeping it, null while it's closed. Every change is asked for through
-     * `onSearchChange`: opening it, each key typed, and closing it, which going to another level or
-     * library does too. It's focused as it opens once it's passed back.
+     * The search, for an app keeping it, null while it's closed: what's typed and what the library's
+     * filters hold (`MediaSearch.filters`). Every change is asked for through `onSearchChange`: opening
+     * it, each key typed, each filter changed, and closing it, which going to another level or library
+     * does too, the filters with it. Its field shows while it's opened or something's typed: one with
+     * only filters runs the search without it, the chips under the header saying what's set, and
+     * closing the field then clears only what's typed. It's focused as it opens once it's passed back.
      */
     search?: MediaSearch | null;
     /** The search as it mounts, while `search` isn't passed: closed when omitted. */
     defaultSearch?: MediaSearch;
-    /** Told the search as it opens, as what's typed changes, and as it closes, with null. */
+    /** Told the search as it opens, as what's typed or a filter changes, and as it closes, with null. */
     onSearchChange?: (search: MediaSearch | null) => void;
     /**
      * How old, in ms, a library's or a group's listing may be before showing it lists it again. Listings
@@ -362,6 +374,7 @@ const MediaManager = <V,>({
     canSelect,
     selectGroups = false,
     disableDrag = false,
+    filtersVariant = "card",
     actions,
     onChoose,
     pickForm,
@@ -443,6 +456,7 @@ const MediaManager = <V,>({
                             canSelect={canSelect as MediaFrameProps["canSelect"]}
                             selectGroups={selectGroups}
                             disableDrag={disableDrag}
+                            filtersVariant={filtersVariant}
                             actions={actions as MediaFrameProps["actions"]}
                             // The frame keeps the app's values by their keys, not knowing their shape.
                             onChoose={onChoose as ((choices: MediaChoice[]) => void) | undefined}

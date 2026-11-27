@@ -48,6 +48,15 @@ interface MediaHeaderProps {
     onDismissSearch: () => void;
     /** Down or Enter in the field, on to the assets. */
     onFocusAssets: () => void;
+    /** Shows or folds away the library's filters; missing where it has none, and while the search can't be used. */
+    onToggleFilters?: () => void;
+    /** Whether their card shows. */
+    filtersOpen?: boolean;
+    /** How many filters are set, shown in a badge on their button. */
+    filterCount?: number;
+    /** The card's id, which their button controls. */
+    filtersId?: string;
+    filtersButtonRef?: Ref<HTMLButtonElement>;
     /** The layout its button switches to, while the library offers another. */
     otherLayout: MediaLayout | undefined;
     onSwitchLayout: () => void;
@@ -78,7 +87,8 @@ const NO_ACTIONS: readonly ToolbarGroup[] = [];
 /**
  * Above the library: the button opening the libraries where they don't dock, its name, or the path
  * to the group open, each step of it going back there, or the search field in its place while
- * searching, the button opening that, the button switching its layout, while it offers another, the
+ * searching, the button opening that, the library's filters' button, while it has any, the button
+ * switching its layout, while it offers another, the
  * details of the group open, New group, while one can be made here, the app's actions, and Upload, while
  * it takes files.
  */
@@ -103,6 +113,11 @@ const MediaHeader = ({
     onCloseSearch,
     onDismissSearch,
     onFocusAssets,
+    onToggleFilters,
+    filtersOpen = false,
+    filterCount = 0,
+    filtersId,
+    filtersButtonRef,
     otherLayout,
     onSwitchLayout,
     onNewGroup,
@@ -114,7 +129,7 @@ const MediaHeader = ({
     uploadRef,
     attributes,
 }: MediaHeaderProps) => {
-    const { text } = useLocale();
+    const { text, formatNumber } = useLocale();
     const inGroup = trail.length > 0;
     // What's open: the search goes through this, and a level up goes to the one before.
     const levelName = trail.at(-1)?.name ?? section?.label ?? "";
@@ -168,7 +183,12 @@ const MediaHeader = ({
                 )}
                 <div className={styles.nameSlot}>
                     {searching && section ? (
-                        <div role="search" className={cx(headerField.field, fmClasses.searchField)} onKeyDown={handleFieldKeyDown} onBlur={handleFieldBlur}>
+                        <div
+                            role="search"
+                            className={cx(headerField.field, styles.searchField, fmClasses.searchField)}
+                            onKeyDown={handleFieldKeyDown}
+                            onBlur={handleFieldBlur}
+                        >
                             <Icon name="search" fontSize="small" />
                             <input
                                 ref={searchInputRef}
@@ -226,6 +246,29 @@ const MediaHeader = ({
                         onClick={onToggleSearch}
                     >
                         <Icon name="search" fontSize="small" />
+                    </TooltipIconButton>
+                )}
+                {/* Keeps the focus in an open search's field as it's pressed, so the field isn't taken as
+                    left for nothing before the card takes it. */}
+                {searchable && onToggleFilters && (
+                    <TooltipIconButton
+                        ref={filtersButtonRef}
+                        label={filterCount > 0 ? text.mediaFiltersSet(filterCount) : text.mediaFilters}
+                        aria-haspopup="dialog"
+                        aria-expanded={filtersOpen}
+                        aria-controls={filtersOpen ? filtersId : undefined}
+                        data-active={filterCount > 0}
+                        className={cx(styles.filtersButton, fmClasses.mediaFiltersButton)}
+                        onMouseDown={(event) => searching && event.preventDefault()}
+                        onClick={onToggleFilters}
+                    >
+                        <Icon name="filter" fontSize="small" />
+                        {/* Keyed by the count, so it pops again as each is set or taken away. */}
+                        {filterCount > 0 && (
+                            <span key={filterCount} aria-hidden className={styles.badge}>
+                                {formatNumber(filterCount)}
+                            </span>
+                        )}
                     </TooltipIconButton>
                 )}
                 {otherLayout && (

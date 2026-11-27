@@ -10,6 +10,7 @@ import type {
     FileContent,
     FileEntry,
     PropertyValues,
+    SearchMatch,
     UploadOptions,
 } from "../../src";
 import type { MockNode } from "./mock-adapter";
@@ -180,6 +181,16 @@ const documents: MockNode[] = [
     file("press-kit.pdf", 4_100_000, "2026-09-22T15:45", "application/pdf"),
     file("terms-of-service.pdf", 190_000, "2026-01-05T10:00", "application/pdf"),
     file("media-plan.xlsx", 64_000, "2026-10-10T14:30"),
+    // Datasheets, certificates and manuals in this site's languages, by the suffix of their names, for
+    // its Documents' filters ("certificates in German").
+    file("contactor-datasheet-en.pdf", 420_000, "2026-08-04T09:10", "application/pdf"),
+    file("contactor-datasheet-de.pdf", 430_000, "2026-08-04T09:12", "application/pdf"),
+    file("ce-certificate-en.pdf", 120_000, "2026-05-19T11:00", "application/pdf"),
+    file("ce-certificate-de.pdf", 125_000, "2026-05-19T11:02", "application/pdf"),
+    file("ce-certificate-fr.pdf", 124_000, "2026-05-19T11:04", "application/pdf"),
+    file("ul-certificate-en.pdf", 98_000, "2026-07-01T16:30", "application/pdf"),
+    file("installation-manual-de.pdf", 3_200_000, "2026-09-08T13:00", "application/pdf"),
+    file("installation-manual-fr.pdf", 3_150_000, "2026-09-08T13:05", "application/pdf"),
 ];
 
 const stock: MockNode[] = Array.from({ length: 18 }, (_, index) =>
@@ -694,6 +705,47 @@ const coversChanged = new Map<string, Date>();
 /** A day some months before the playground's today, made up from a name, as ISO: "2026-05-14". */
 const dayOf = (hash: number) => new Date(Date.UTC(2026, 4, 1) - (hash % 400) * DAY).toISOString().slice(0, 10);
 
+/** What a document is, by its name, as this site's backend files them. */
+const documentTypeOf = (name: string) =>
+    /certificate/i.test(name)
+        ? "certificate"
+        : /datasheet/i.test(name)
+          ? "datasheet"
+          : /manual|guidelines/i.test(name)
+            ? "manual"
+            : /report/i.test(name)
+              ? "report"
+              : "other";
+
+/** The language a document is in, by the suffix of its name, English without one. */
+const languageOf = (name: string) => /-(de|fr|en)\.[a-z]+$/i.exec(name)?.[1].toLowerCase() ?? "en";
+
+/** Whether a filter holds anything, as an empty text or list, `false` and nothing don't. */
+const isSet = (value: unknown) =>
+    !(value === undefined || value === null || value === "" || value === false || (Array.isArray(value) && value.length === 0));
+
+/**
+ * Whether an asset's values pass the site's filters (`playground/media-filters.tsx`), as its backend
+ * would apply them in its query: a picture's usage, formats, the days it was taken between and whether
+ * it's for commercial use, a document's type, languages and least pages. What isn't set lets anything
+ * through, and a value an asset hasn't, as a picture's language, lets it through none set.
+ */
+const passesFilters = (values: PropertyValues, filters: Readonly<Record<string, unknown>>) => {
+    const { usage, formats, takenFrom, takenTo, commercial, type, languages, minPages } = filters;
+    const taken = typeof values.takenOn === "string" ? values.takenOn : "";
+
+    return (
+        (!isSet(usage) || values.usage === usage) &&
+        (!Array.isArray(formats) || formats.length === 0 || formats.includes(values.format)) &&
+        (typeof takenFrom !== "string" || !takenFrom || taken >= takenFrom) &&
+        (typeof takenTo !== "string" || !takenTo || (taken !== "" && taken <= takenTo)) &&
+        (commercial !== true || values.commercial === true) &&
+        (!isSet(type) || values.type === type) &&
+        (!Array.isArray(languages) || languages.length === 0 || languages.includes(values.language)) &&
+        (typeof minPages !== "number" || Number(values.pages) >= minPages)
+    );
+};
+
 const isEntry = (value: unknown): value is FileEntry =>
     typeof value === "object" && value !== null && "id" in value && "kind" in value;
 
@@ -807,6 +859,8 @@ const propertiesOf = (entry: FileEntry, key: string, stock: boolean): EntryPrope
         values.transcript = transcriptOf(entry) ?? "";
     } else {
         values.pages = 2 + (hash % 60);
+        values.type = documentTypeOf(entry.name);
+        values.language = languageOf(entry.name);
     }
 
     return { values: { ...values, ...savedValues.get(key) } };
@@ -956,16 +1010,48 @@ const mediaBackend = (adapter: FileAdapter, readOnly = false): FileAdapter => ({
             return { ...result, entries: reversedLevels.has(folderId) ? entries.reverse() : entries };
         }),
     // What's found is as it's listed, and the groups on the way to it too, whole as a backend's would be,
-    // so one gone into from a result has what it has when it's walked to.
-    search: (rootId, query, options) =>
-        adapter.search?.(rootId, query, options).then((result) => ({
-            ...result,
-            matches: result.matches.map((match) => ({
-                ...match,
-                entry: listedEntry(match.entry, readOnly),
-                trail: match.trail.map((group) => listedEntry({ ...group, kind: "folder" }, readOnly)),
-            })),
-        })) ?? Promise.resolve({ matches: [] }),
+    // so one gone into from a result has what it has when it's walked to. With filters set, every page
+    // of what the name matches, everything with nothing typed, is gone through, and only the assets
+    // whose values pass them are handed over, at once, as a backend applying them in its query would
+    // page only those; groups aren't among them, as the filters are about assets.
+    search: async (rootId, query, options) => {
+        const listed = (match: SearchMatch): SearchMatch => ({
+            ...match,
+            entry: listedEntry(match.entry, readOnly),
+            trail: match.trail.map((group) => listedEntry({ ...group, kind: "folder" }, readOnly)),
+        });
+        const { filters } = options;
+
+        if (!adapter.search) {
+            return { matches: [] };
+        }
+
+        if (!filters || !Object.values(filters).some(isSet)) {
+            const result = await adapter.search(rootId, query, options);
+
+            return { ...result, matches: result.matches.map(listed) };
+        }
+
+        const found: SearchMatch[] = [];
+        let cursor: string | undefined;
+
+        do {
+            const page = await adapter.search(rootId, query, { ...options, cursor });
+
+            found.push(...page.matches);
+            cursor = page.nextCursor;
+        } while (cursor !== undefined);
+
+        return {
+            matches: found
+                .filter(
+                    ({ entry }) =>
+                        entry.kind === "file" &&
+                        passesFilters(propertiesOf(entry, `${readOnly}:${entry.id}`, readOnly).values ?? {}, filters),
+                )
+                .map(listed),
+        };
+    },
     // How its assets' processing stands, asked by the media manager as it polls, or with `?push`,
     // pushed every second as a socket would, rather than asked.
     ...(push

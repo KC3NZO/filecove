@@ -200,6 +200,15 @@ export interface SearchOptions {
      * are left out of the results then.
      */
     showHidden: boolean;
+    /**
+     * What a media library's filter form holds (`MediaSection.filterForm`), by the app's own keys, for
+     * the backend to narrow what it finds by, such as `{ language: "de", type: "certificate" }`: the
+     * form's defaults while the user has set nothing. With a filter set, `query` may be empty, and
+     * everything below `rootId` the filters let through is wanted. What they mean is the backend's;
+     * the media manager never reads them. Undefined from the file manager, and from a library with no
+     * filter form.
+     */
+    filters?: Readonly<Record<string, unknown>>;
 }
 
 /** One entry `search` found, and where it is. */
@@ -765,7 +774,9 @@ export interface FileAdapter {
      *
      * The media manager and the picker call it for their search, with the open group's id as `rootId`,
      * or the library's at its root, and show the matches in the order given, ignoring `score`. Groups
-     * may be among them. Without it, they filter the open level by name.
+     * may be among them. Without it, they filter the open level by name, and offer no filters. A
+     * library with a filter form hands what it holds as `filters`, and asks with nothing typed while
+     * any filter is set (`SearchOptions.filters`).
      */
     search?(rootId: string, query: string, options: SearchOptions): Promise<SearchResult>;
     /**

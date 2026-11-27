@@ -15,6 +15,7 @@ search?(rootId: string, query: string, options: {
     signal: AbortSignal;
     cursor?: string;
     showHidden: boolean;
+    filters?: Readonly<Record<string, unknown>>; // a media library's filters; never from the file manager
 }): Promise<SearchResult>;
 
 interface SearchResult {
@@ -35,6 +36,7 @@ interface SearchMatch {
 - **Paging** works as `list`'s does: return `nextCursor` for more, and results show as they arrive. To cap the results, stop handing a cursor back.
 - **`showHidden`** says whether hidden files are showing, so the backend can leave out hidden entries and what's in hidden folders.
 - **Reject with an `Error`** to show its message beside that section's results, with Try again.
+- **The media manager** calls the same `search` for its libraries, from the open group down, and hands a library's filters as `filters`, with an empty `query` while only filters are set (see [Searching and filtering](media-manager.md#searching-and-filtering)).
 
 ```ts
 async search(rootId, query, { signal, cursor, showHidden }) {

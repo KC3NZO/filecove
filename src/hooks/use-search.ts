@@ -25,9 +25,10 @@ const NO_HITS: SearchHit[] = [];
 
 /**
  * Searches every target's section for `query`, with its adapter's `search`, `delay` ms after the
- * typing stops, and again whenever `showHidden` or `version` changes, page after page until the
- * last. Each section is searched on its own, so one that's slow or fails holds up none of the
- * others. A section searched again keeps showing what it found before until its first page comes.
+ * typing stops, and again whenever `showHidden`, `version` or what `filters` hold changes, page after
+ * page until the last. Each section is searched on its own, so one that's slow or fails holds up none
+ * of the others. A section searched again keeps showing what it found before until its first page
+ * comes. `filters`, a media library's, go to the adapter as they are; the file manager has none.
  */
 export const useSearch = (
     targets: readonly SearchTarget[],
@@ -35,6 +36,7 @@ export const useSearch = (
     showHidden: boolean,
     version: number,
     delay = SEARCH_DELAY,
+    filters?: Readonly<Record<string, unknown>>,
 ) => {
     const [searches, setSearches] = useState(NO_SEARCHES);
     const runs = useRef(new Map<string, Run>());
@@ -64,10 +66,13 @@ export const useSearch = (
         });
     }, []);
 
+    // What the filters hold, as text, so a form's new object holding the same doesn't search again.
+    const filterKey = filters === undefined ? "" : JSON.stringify(filters);
+
     // What a section is searched for, so a change to any of it searches again.
     const askedOf = useCallback(
-        (target: SearchTarget) => JSON.stringify([query, showHidden, version, target.section.rootId]),
-        [query, showHidden, version],
+        (target: SearchTarget) => JSON.stringify([query, showHidden, version, target.section.rootId, filterKey]),
+        [query, showHidden, version, filterKey],
     );
 
     // Searches one section, aborting what it was searched for before.
@@ -83,7 +88,14 @@ export const useSearch = (
 
             const searchPage = (cursor?: string): Promise<void> =>
                 Promise.resolve()
-                    .then(() => adapter.search?.(section.rootId, query, { signal, cursor, showHidden }))
+                    .then(() =>
+                        adapter.search?.(section.rootId, query, {
+                            signal,
+                            cursor,
+                            showHidden,
+                            ...(filters !== undefined && { filters }),
+                        }),
+                    )
                     .then((result) => {
                         if (signal.aborted) {
                             return;
@@ -123,7 +135,7 @@ export const useSearch = (
                 }
             });
         },
-        [query, showHidden, update],
+        [query, showHidden, filters, update],
     );
 
     // Sections no longer searched are dropped. Those whose search changed are searched again once

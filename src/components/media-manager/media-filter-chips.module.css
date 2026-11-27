@@ -1,0 +1,46 @@
+/*
+ * Under the header, above what the level holds, the chips wrapping onto more lines as they need,
+ * Clear all after the last.
+ */
+.row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding-inline: 12px;
+    padding-block: 10px 4px;
+}
+
+/*
+ * Tinted with the accent, as what narrows the results is set apart from a tag's grey, and popping in
+ * as each is set.
+ */
+.chip {
+    height: 28px;
+    background-color: color-mix(in srgb, var(--_fm-primary) 14%, transparent);
+    animation: arrive 160ms cubic-bezier(0.2, 0, 0, 1);
+
+    &:hover {
+        background-color: color-mix(in srgb, var(--_fm-primary) 24%, transparent);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        animation: none;
+    }
+
+    /* Forced colors drop its background, so an edge shows it. */
+    @media (forced-colors: active) {
+        border: 1px solid ButtonText;
+    }
+}
+
+@keyframes arrive {
+    from {
+        opacity: 0;
+        scale: 0.8;
+    }
+}
+
+.clear {
+    margin-inline-start: 2px;
+}

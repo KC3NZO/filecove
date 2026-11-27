@@ -4,6 +4,7 @@ import { MediaManager } from "../src";
 import { createMediaActions } from "./media-actions";
 import { renderAudio, renderGroup, renderGroupHeader, renderStock } from "./media-assets";
 import { pickForm, stockPickForm } from "./media-fields";
+import { documentFilters, imageFilters } from "./media-filters";
 import { groupForm } from "./media-groups";
 import { audioPreviewer, hlsPreviewer } from "./media-previewers";
 import { audioProcessForm, imageProcessForm, videoProcessForm } from "./media-processing";
@@ -16,6 +17,7 @@ import { locationInHash, useMediaLocation } from "./hooks/use-media-location";
 import { useStoredState } from "./hooks/use-stored-state";
 import {
     browse,
+    filtersDialog,
     limits,
     live,
     locale,
@@ -88,6 +90,7 @@ const libraries: MediaSectionGroup[] = [
                 acceptUploads: "image/*",
                 uploadForm: imageUploadForm,
                 processForm: imageProcessForm,
+                filterForm: imageFilters,
             },
             {
                 id: "videos",
@@ -122,6 +125,7 @@ const libraries: MediaSectionGroup[] = [
                 rootId: "/documents",
                 layouts: ["list"],
                 acceptUploads: ".pdf,.doc,.docx,.odt,.xls,.xlsx,.ods,.ppt,.pptx,.odp,.txt,.csv",
+                filterForm: documentFilters,
             },
         ],
     },
@@ -263,6 +267,7 @@ const MediaApp = () => {
         canSelect: oneVideo ? oneVideoAtMost : noOverlap ? noOverlapping : undefined,
         selectGroups,
         disableDrag: noDrag,
+        filtersVariant: filtersDialog ? ("dialog" as const) : undefined,
         actions,
         slots: slots ? mediaManagerSlots : undefined,
         ...(uncontrolled

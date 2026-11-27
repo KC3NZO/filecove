@@ -1,8 +1,9 @@
 import { useState } from "react";
 
 import { MediaFields, MediaPicker, MediaPicture } from "../src";
+import { imageFilters } from "./media-filters";
 import { imageUploadForm, videoUploadForm } from "./media-uploads";
-import { noOverlap, oneGroup, selectGroups } from "./options";
+import { filtersDialog, noOverlap, oneGroup, selectGroups } from "./options";
 import { Button, Dialog, Text } from "./ui";
 import styles from "./media-relation.module.css";
 
@@ -55,8 +56,9 @@ export const noOverlapping = (
 export const holdsGroups = (parent: FileEntry | null) =>
     parent?.meta?.type !== "Album" && parent?.meta?.type !== "Season";
 
-// The same libraries as the page's, with what a picker reads of them: what it uploads and where groups
-// can be made, as it offers both, but not what's for managing them otherwise, such as `processForm`.
+// The same libraries as the page's, with what a picker reads of them: what it uploads, where groups
+// can be made, as it offers both, and Images' filters, but not what's for managing them otherwise, such
+// as `processForm`.
 const VIDEOS: MediaSection = {
     id: "videos",
     label: "Videos",
@@ -77,6 +79,7 @@ const IMAGES: MediaSection = {
     createGroups: holdsGroups,
     acceptUploads: "image/*",
     uploadForm: imageUploadForm,
+    filterForm: imageFilters,
 };
 
 const CAPTION_GROUPS: PropertyDefinitionGroup[] = [
@@ -142,6 +145,7 @@ const RelationField = ({ section, value, onChange, adapter, labelId, disabled }:
             >
                 <MediaPicker
                     selectGroups={selectGroups}
+                    filtersVariant={filtersDialog ? "dialog" : undefined}
                     adapter={adapter}
                     section={section}
                     allowUpload
@@ -211,6 +215,7 @@ const RelationsField = ({ section, maxChoices, value, onChange, adapter, labelId
             >
                 <MediaPicker
                     selectGroups={selectGroups}
+                    filtersVariant={filtersDialog ? "dialog" : undefined}
                     canSelect={oneGroup ? oneGroupAtMost : noOverlap ? noOverlapping : undefined}
                     adapter={adapter}
                     section={section}

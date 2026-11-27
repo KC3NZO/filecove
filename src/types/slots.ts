@@ -168,6 +168,11 @@ export interface MediaEmptyProps extends MediaSlotPlace {
 export interface MediaNoResultsProps extends MediaSlotPlace {
     /** What's typed in the search field, as typed. */
     query: string;
+    /**
+     * What the library's filters held as they were applied, while any is set (`MediaSection.filterForm`),
+     * so the state can say they found nothing, or offer to clear them; undefined otherwise.
+     */
+    filters?: Readonly<Record<string, unknown>>;
 }
 
 /** What `MediaManagerSlots.error` and `MediaPickerSlots.error` are handed. */

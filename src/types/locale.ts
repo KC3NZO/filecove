@@ -885,6 +885,23 @@ export interface MediaManagerLocaleText
     mediaGroupDetails: (name: string) => string;
     /** Names the header's button holding the app's actions that don't show as buttons. */
     mediaMoreActions: string;
+    /** The header's button showing the library's filters (`MediaSection.filterForm`), and the card or dialog holding them. */
+    mediaFilters: string;
+    /** That button's name while some are set, which its badge shows too. */
+    mediaFiltersSet: (count: number) => string;
+    /** Names the row of chips under the header, one for each filter set (`MediaFilterForm.chips`). */
+    mediaFiltersApplied: string;
+    /** A chip's name in that row, `label` being what it says: pressed, it removes that filter. */
+    mediaRemoveFilter: (label: string) => string;
+    /** The card's button, and the chips row's, putting every filter back to its defaults; the dialog's, what it holds. */
+    mediaClearFilters: string;
+    /**
+     * At the foot of the card, while the form's `ready` holds what's set back without saying why, and
+     * of the dialog, beside its Apply held back for that.
+     */
+    mediaFiltersHeld: string;
+    /** The filters dialog's main button, applying what it holds (`filtersVariant` `"dialog"`). */
+    mediaApplyFilters: string;
     /** The header's button making a group in the level open (`MediaSection.createGroups`). */
     mediaNewGroup: string;
     /** The label of the field asking its name. */

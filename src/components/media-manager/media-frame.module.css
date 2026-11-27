@@ -22,11 +22,13 @@
 /*
  * The library sits as an inset, rounded panel on the window background, as the file manager's
  * content does; beside the docked list of libraries, which has its own inset, it takes no margin.
- * Positioned, so the asset view covers it. Without the choose bar under it, as where the selected
- * column docks, it keeps a margin of its own below.
+ * Positioned, so the asset view covers it, and its own stacking context, so what stacks in it, the
+ * filters' card over the results, stays under the drawer of libraries. Without the choose bar under
+ * it, as where the selected column docks, it keeps a margin of its own below.
  */
 .panel {
     position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     flex: 1;

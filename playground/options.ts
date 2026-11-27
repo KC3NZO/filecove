@@ -129,6 +129,12 @@ export const browse = params.has("browse");
 export const noDrag = params.has("noDrag");
 
 /**
+ * `?media&filtersDialog`: the media manager's and the pickers' `filtersVariant` `"dialog"`, so a library's
+ * filters open in a dialog over the component, applied with its Apply, in place of the card over the results.
+ */
+export const filtersDialog = params.has("filtersDialog");
+
+/**
  * `?media&live`: no `onChoose`, so there's no Choose, and the app takes the picks as they change, as
  * for a field in a form of its own, saved by its own button. The footer shows them.
  */

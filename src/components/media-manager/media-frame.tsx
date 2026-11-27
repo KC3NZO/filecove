@@ -9,6 +9,7 @@ import { overlays, useChosenColumn } from "../../hooks/use-chosen-column";
 import { useEntryDrag } from "../../hooks/use-entry-drag";
 import { useData, useFolder } from "../../hooks/use-folder";
 import { useFilesDrop } from "../../hooks/use-files-drop";
+import { useFiltersPanel, useLevelFilters } from "../../hooks/use-level-filters";
 import { useLevelSearch } from "../../hooks/use-level-search";
 import { useLocale } from "../../hooks/use-locale";
 import { useMatchCount } from "../../hooks/use-match-count";
@@ -67,6 +68,9 @@ import LibraryList from "./library-list";
 import MediaAsset from "./media-asset";
 import { ChoiceMessages, MediaFormBody } from "./media-form";
 import styles from "./media-frame.module.css";
+import MediaFilterChips from "./media-filter-chips";
+import MediaFilters from "./media-filters";
+import MediaFiltersDialog from "./media-filters-dialog";
 import MediaGrid from "./media-grid";
 import MediaGroup from "./media-group";
 import MediaHeader from "./media-header";
@@ -97,6 +101,7 @@ import type {
     MediaGridHandle,
     MediaAssetParams,
     MediaChoice,
+    MediaFiltersVariant,
     MediaGroupForm,
     MediaLayout,
     MediaLayouts,
@@ -142,6 +147,8 @@ export interface MediaFrameProps {
     actions: readonly MediaActionGroup[] | undefined;
     /** Whether what's shown can't be dragged onto a group or a step of the path while browsing. */
     disableDrag: boolean;
+    /** How a library's filters show, where its form doesn't say (`MediaFilterForm.variant`). */
+    filtersVariant: MediaFiltersVariant;
     onChoose: ((choices: MediaChoice[]) => void) | undefined;
     pickForm: ((asset: FileEntry, section: MediaSection) => MediaPickForm | null) | undefined;
     /** What an asset shows as it's opened, where its library has no `properties` of its own. */
@@ -457,6 +464,7 @@ const MediaFrame = ({
     selectGroups,
     actions,
     disableDrag,
+    filtersVariant,
     onChoose,
     pickForm,
     properties,
@@ -564,21 +572,42 @@ const MediaFrame = ({
         search: searchValue,
         query,
         setQuery,
+        filters: searchFilters,
+        setFilters,
         searching,
+        fieldOpen,
         searchInputRef,
         searchButtonRef,
         openSearch,
         stopSearching,
         closeSearch,
+        dismissSearch,
     } = useMediaSearch({
         component: "MediaManager",
         value: searchProp,
         defaultValue: defaultSearch,
         onChange: onSearchChange,
     });
+    // The library's filters at the level open, part of the search, in a card from the header's button.
+    const levelFilters = useLevelFilters({
+        section,
+        adapter: sectionAdapter,
+        group: openGroup ?? null,
+        values: searchFilters,
+        setValues: setFilters,
+    });
     // Each time something here changes the backend, which a search through it is asked again after.
     const [changes, setChanges] = useState(0);
-    const search = useLevelSearch(section, sectionAdapter, folderId, query, changes, searchDelay);
+    const search = useLevelSearch(
+        section,
+        sectionAdapter,
+        folderId,
+        query,
+        changes,
+        searchDelay,
+        levelFilters.filters,
+        levelFilters.filtered,
+    );
     // What a search found that's been deleted or moved, gone at once until it's answered again.
     const [goneHits, setGoneHits] = useState<ReadonlySet<string>>(NO_IDS);
 
@@ -691,6 +720,18 @@ const MediaFrame = ({
 
     const { chosenOverlay, setChosenOverlay, docked, frameRef, chosenRef, openerRef, closeChosen } =
         useChosenColumn(choosing);
+    // The card of the level's filters, folding away as the frame is pressed outside it, or the dialog
+    // of them over the frame, as the form or the app says.
+    const modalFilters = (levelFilters.form?.variant ?? filtersVariant) === "dialog";
+    const filtersPanel = useFiltersPanel({
+        filters: levelFilters,
+        levelKey: levelKey,
+        query,
+        fieldOpen,
+        modal: modalFilters,
+        frameRef,
+        stopSearching,
+    });
 
     // The libraries: docked where there's room, or a drawer while opened.
     const [librariesOpen, setLibrariesOpen] = useState(false);
@@ -2058,7 +2099,7 @@ const MediaFrame = ({
             ? shownEntries.length
             : null;
 
-    useMatchCount(query, matchCount, announce, text.searchResultCount);
+    useMatchCount(query, matchCount, announce, text.searchResultCount, levelFilters.key);
 
     // Files dragged over the library are taken there while it's shown and takes them, of the types
     // it takes as far as a drag tells; otherwise the frame refuses them.
@@ -3252,12 +3293,12 @@ const MediaFrame = ({
                     closeAsset();
                 }
             },
-            search: (typed) => {
+            search: (typed, given) => {
                 if (!searchable) {
                     return false;
                 }
 
-                openSearch(typed);
+                openSearch(typed, given);
 
                 return true;
             },
@@ -3377,7 +3418,8 @@ const MediaFrame = ({
                     event.currentTarget.contains(event.target) &&
                     searchable &&
                     !librariesOpen &&
-                    !chosenOverlay
+                    !chosenOverlay &&
+                    !filtersPanel.covers
                 ) {
                     event.preventDefault();
                     openSearch();
@@ -3388,6 +3430,7 @@ const MediaFrame = ({
                     event.currentTarget.contains(event.target) &&
                     !librariesOpen &&
                     !chosenOverlay &&
+                    !filtersPanel.covers &&
                     !typesInField(event) &&
                     runToolbarShortcut(event, actionGroups)
                 ) {
@@ -3426,11 +3469,13 @@ const MediaFrame = ({
                         onOpen={openSection}
                         onClose={closeLibraries}
                         attributes={slotProps.libraries}
+                        inert={filtersPanel.covers}
                     />
                 </>
             )}
             <DragContext value={drag.context}>
-                <div className={styles.main}>
+                {/* Out of reach while the filters' dialog is over the frame, as the rest of it is. */}
+                <div className={styles.main} inert={filtersPanel.covers}>
                     <MediaHeader
                         section={section}
                         trail={trail}
@@ -3447,15 +3492,22 @@ const MediaFrame = ({
                         librariesOpenerRef={librariesOpenerRef}
                         onOpenLibraries={() => setLibrariesOpen(true)}
                         searchable={searchable}
-                        searching={searching && searchable}
+                        // The field, opened or holding what's typed; filters alone search without it.
+                        searching={fieldOpen && searchable}
                         query={query}
                         searchInputRef={searchInputRef}
                         searchButtonRef={searchButtonRef}
                         onQueryChange={setQuery}
-                        onToggleSearch={() => (searching ? closeSearch() : openSearch())}
-                        onCloseSearch={closeSearch}
-                        onDismissSearch={stopSearching}
+                        // Closing the field keeps the filters set, with their chips, clearing what's typed.
+                        onToggleSearch={() => (fieldOpen ? closeSearch(levelFilters.count > 0) : openSearch())}
+                        onCloseSearch={() => closeSearch(levelFilters.count > 0)}
+                        onDismissSearch={() => dismissSearch(levelFilters.count > 0)}
                         onFocusAssets={focusAssets}
+                        onToggleFilters={levelFilters.form ? filtersPanel.toggle : undefined}
+                        filtersOpen={filtersPanel.open}
+                        filterCount={levelFilters.count}
+                        filtersId={filtersPanel.id}
+                        filtersButtonRef={filtersPanel.buttonRef}
                         // Nothing to switch while an asset or a step is shown in the library's place.
                         otherLayout={viewed || shownStep || formingGroup || movingSelection ? undefined : otherLayout}
                         onSwitchLayout={switchLayout}
@@ -3502,6 +3554,32 @@ const MediaFrame = ({
                         onPaste={pasteFiles}
                     >
                         <div className={styles.grid} data-covered={!!viewed || !!shownStep || formingGroup || movingSelection}>
+                            {filtersPanel.drawn && !modalFilters && levelFilters.form && levelFilters.params && (
+                                <MediaFilters
+                                    // Each level's own, as each asks the library for its own form.
+                                    key={`filters/${levelKey}`}
+                                    ref={filtersPanel.panelRef}
+                                    id={filtersPanel.id}
+                                    form={levelFilters.form}
+                                    params={levelFilters.params}
+                                    count={levelFilters.count}
+                                    heldBack={levelFilters.heldBack}
+                                    leaving={filtersPanel.leaving}
+                                    anchorRef={filtersPanel.buttonRef}
+                                    onClear={filtersPanel.clear}
+                                    onClose={filtersPanel.close}
+                                    onBlur={filtersPanel.handleBlur}
+                                />
+                            )}
+                            {levelFilters.names && (
+                                <MediaFilterChips
+                                    key={`chips/${levelKey}`}
+                                    chips={levelFilters.chips}
+                                    onRemove={levelFilters.removeChip}
+                                    onClear={levelFilters.clear}
+                                    onEmptied={() => filtersPanel.buttonRef.current?.focus()}
+                                />
+                            )}
                             {creatingGroup && !newGroupForm && (
                                 <GroupCreate
                                     // Beside the grid, so it can't have the same key, which would leave it behind.
@@ -3562,6 +3640,7 @@ const MediaFrame = ({
                                     section={section}
                                     group={openGroup ?? null}
                                     query={query}
+                                    filters={levelFilters.filtered ? levelFilters.filters : undefined}
                                     onUpload={takesFiles ? () => pickerRef.current?.click() : undefined}
                                     slots={slots}
                                     assetSlot={slotProps.asset}
@@ -3807,6 +3886,7 @@ const MediaFrame = ({
                         className={mediaLayout.chosenColumn}
                         data-overlay={chosenOverlay}
                         data-empty={chosenEmpty}
+                        inert={filtersPanel.covers}
                         onKeyDown={(event) => {
                             if (event.key === "Escape" && !docked && !event.defaultPrevented) {
                                 event.preventDefault();
@@ -3835,6 +3915,23 @@ const MediaFrame = ({
                         />
                     </div>
                 </>
+            )}
+            {filtersPanel.drawn && modalFilters && levelFilters.form && levelFilters.params && (
+                <MediaFiltersDialog
+                    // Each level's own, as each asks the library for its own form, and each opening's own,
+                    // so it starts from what's applied.
+                    key={`filters/${levelKey}/${filtersPanel.session}`}
+                    ref={filtersPanel.panelRef}
+                    id={filtersPanel.id}
+                    form={levelFilters.form}
+                    params={levelFilters.params}
+                    defaults={levelFilters.defaults}
+                    countOf={levelFilters.countOf}
+                    readinessOf={levelFilters.readinessOf}
+                    leaving={filtersPanel.leaving}
+                    onApply={filtersPanel.apply}
+                    onCancel={filtersPanel.close}
+                />
             )}
             <div role="status" className={util.visuallyHidden}>
                 {/* A space every other time, so the same message said again is heard again. */}

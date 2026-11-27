@@ -140,11 +140,15 @@ export interface MediaManagerApi<V = Record<string, unknown>> {
     closeView: () => void;
     /**
      * Opens the search, as the search button and Ctrl+F do, and focuses it; `query` is put in it, or
-     * what's typed stays when omitted. Returns false when there's nothing to search: no library, or an
-     * asset or a step shown in its place.
+     * what's typed stays when omitted, and `filters` put in place of what the library's filter form
+     * holds (`MediaSearch.filters`), or what's set stays when omitted. Returns false when there's
+     * nothing to search: no library, or an asset or a step shown in its place.
      */
-    search: (query?: string) => boolean;
-    /** Closes the search, as Escape does, which gives the focus back if it had it. */
+    search: (query?: string, filters?: Readonly<Record<string, unknown>>) => boolean;
+    /**
+     * Ends the search, what's typed and the filters both, giving the focus back if the field had it.
+     * Escape in the field, and its ✕, only clear what's typed while filters are set.
+     */
     closeSearch: () => void;
     /**
      * Puts these in place of what's selected, as `value` does, in this order, each matched to its library

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { PropertyDisplay } from "../src";
+import { DOCUMENT_LANGUAGES, DOCUMENT_TYPES } from "./media-filters";
 import { coverField, galleryField, posterField, teaserField } from "./media-relation";
 import { pollRenditions } from "./mocks/mock-media";
 import { ButtonBase, Chip, Text } from "./ui";
@@ -310,7 +311,17 @@ const BY_KIND: Record<MediaKind, PropertyDefinitionGroup[]> = {
         labels,
     ],
     document: [
-        { id: "document", properties: [{ field: "pages", label: "Pages", type: "number" }, format, size, added] },
+        {
+            id: "document",
+            properties: [
+                { field: "type", label: "Type", type: "string", options: DOCUMENT_TYPES },
+                { field: "language", label: "Language", type: "string", options: DOCUMENT_LANGUAGES },
+                { field: "pages", label: "Pages", type: "number" },
+                format,
+                size,
+                added,
+            ],
+        },
         labels,
     ],
 };

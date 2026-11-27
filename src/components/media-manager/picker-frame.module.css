@@ -1,4 +1,6 @@
+/* Positioned, so the filters' dialog covers all of it, its foot too. */
 .frame {
+    position: relative;
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -24,9 +26,13 @@
     min-width: 0;
 }
 
-/* The library, an inset panel as the media manager's is. Positioned, so the upload step covers it. */
+/*
+ * The library, an inset panel as the media manager's is. Positioned, so the upload step covers it, and
+ * its own stacking context, so what stacks in it, the filters' card over the results, stays in it.
+ */
 .panel {
     position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     flex: 1;

@@ -8,6 +8,7 @@ import { useFilesDrop } from "../../hooks/use-files-drop";
 import { useData, useFolder } from "../../hooks/use-folder";
 import { useLocale } from "../../hooks/use-locale";
 import { useMatchCount } from "../../hooks/use-match-count";
+import { useFiltersPanel, useLevelFilters } from "../../hooks/use-level-filters";
 import { useLevelSearch } from "../../hooks/use-level-search";
 import { useMediaSearch } from "../../hooks/use-media-search";
 import { usePicks } from "../../hooks/use-picks";
@@ -52,6 +53,9 @@ import ChoicesPane from "./choices-pane";
 import DropZone from "./drop-zone";
 import GroupCreate from "./group-create";
 import { MediaFormBody } from "./media-form";
+import MediaFilterChips from "./media-filter-chips";
+import MediaFilters from "./media-filters";
+import MediaFiltersDialog from "./media-filters-dialog";
 import MediaGrid from "./media-grid";
 import MediaGroup from "./media-group";
 import MediaHeader from "./media-header";
@@ -68,6 +72,7 @@ import type {
     MediaAssetDraw,
     MediaGridHandle,
     MediaChoice,
+    MediaFiltersVariant,
     MediaLayout,
     MediaPickerValue,
     MediaPickForm,
@@ -102,6 +107,8 @@ export interface PickerFrameProps {
     allowUpload: boolean;
     /** Whether New group is offered, where the library makes groups. */
     allowCreateGroups: boolean;
+    /** How the library's filters show, where its form doesn't say (`MediaFilterForm.variant`). */
+    filtersVariant: MediaFiltersVariant;
     value: readonly MediaPickerValue[] | undefined;
     defaultValue: readonly MediaPickerValue[] | undefined;
     onChange: ((choices: MediaChoice[]) => void) | undefined;
@@ -230,6 +237,7 @@ const PickerFrame = ({
     selectGroups,
     allowUpload,
     allowCreateGroups,
+    filtersVariant,
     value,
     defaultValue,
     onChange,
@@ -241,17 +249,46 @@ const PickerFrame = ({
     const { text, foldLetters, compareNames, formatNumber, formatPercent } = useLocale();
     const { store } = useData();
     const { announcement, announce } = useAnnouncer();
-    const { query, setQuery, searching, searchInputRef, searchButtonRef, openSearch, stopSearching, closeSearch } =
-        useMediaSearch({ component: "MediaPicker" });
+    const {
+        query,
+        setQuery,
+        filters: searchFilters,
+        setFilters,
+        searching,
+        fieldOpen,
+        searchInputRef,
+        searchButtonRef,
+        openSearch,
+        stopSearching,
+        closeSearch,
+        dismissSearch,
+    } = useMediaSearch({ component: "MediaPicker" });
     const [trail, setTrail] = useState(NO_TRAIL);
     const openGroup = trail.at(-1);
     const inGroup = !!openGroup;
     const folderId = openGroup?.id ?? section.rootId;
     const levelName = openGroup?.name ?? section.label;
     const { state, reload } = useFolder(section, folderId, true, true);
+    // The library's filters at the level open, part of the search, in a card from the header's button.
+    const levelFilters = useLevelFilters({
+        section,
+        adapter,
+        group: openGroup ?? null,
+        values: searchFilters,
+        setValues: setFilters,
+    });
     // Each time something here changes the backend, which a search through it is asked again after.
     const [changes, setChanges] = useState(0);
-    const search = useLevelSearch(section, adapter, folderId, query, changes, searchDelay);
+    const search = useLevelSearch(
+        section,
+        adapter,
+        folderId,
+        query,
+        changes,
+        searchDelay,
+        levelFilters.filters,
+        levelFilters.filtered,
+    );
     // The groups an entry shown is in, from the library's root: those open, and any a search found it
     // below them.
     const placeOf = useCallback(
@@ -290,6 +327,18 @@ const PickerFrame = ({
     const formOf = useCallback((asset: FileEntry) => pickFormOf(asset, section, pickForm), [section, pickForm]);
     const { chosenOverlay, setChosenOverlay, docked, frameRef, chosenRef, openerRef, closeChosen } =
         useChosenColumn(asksPicks);
+    // The card of the level's filters, folding away as the frame is pressed outside it, or the dialog
+    // of them over the picker, as the form or the app says.
+    const modalFilters = (levelFilters.form?.variant ?? filtersVariant) === "dialog";
+    const filtersPanel = useFiltersPanel({
+        filters: levelFilters,
+        levelKey: folderId,
+        query,
+        fieldOpen,
+        modal: modalFilters,
+        frameRef,
+        stopSearching,
+    });
 
     const [uploadStep, setUploadStep] = useState<UploadStep | null>(null);
     const uploadStepCount = useRef(0);
@@ -1013,7 +1062,7 @@ const PickerFrame = ({
             ? shownEntries.length
             : null;
 
-    useMatchCount(query, matchCount, announce, text.searchResultCount);
+    useMatchCount(query, matchCount, announce, text.searchResultCount, levelFilters.key);
 
     const patterns = useMemo(() => uploadPatterns(section), [section]);
     const { dropping, offerDrop, leaveDrop, takeDrop, pasteFiles } = useFilesDrop(
@@ -1269,7 +1318,8 @@ const PickerFrame = ({
                     event.target instanceof Node &&
                     event.currentTarget.contains(event.target) &&
                     searchable &&
-                    !chosenOverlay
+                    !chosenOverlay &&
+                    !filtersPanel.covers
                 ) {
                     event.preventDefault();
                     openSearch();
@@ -1297,7 +1347,8 @@ const PickerFrame = ({
             }}
             onPaste={(event) => event.stopPropagation()}
         >
-            <div className={styles.body}>
+            {/* Out of reach while the filters' dialog is over the picker, as its foot is. */}
+            <div className={styles.body} inert={filtersPanel.covers}>
                 <div className={styles.main}>
                     <MediaHeader
                         section={section}
@@ -1310,17 +1361,24 @@ const PickerFrame = ({
                         librariesOpenerRef={null}
                         onOpenLibraries={ignore}
                         searchable={searchable}
-                        searching={searching && searchable}
+                        // The field, opened or holding what's typed; filters alone search without it.
+                        searching={fieldOpen && searchable}
                         query={query}
                         searchInputRef={searchInputRef}
                         searchButtonRef={searchButtonRef}
                         onQueryChange={setQuery}
-                        onToggleSearch={() => (searching ? closeSearch() : openSearch())}
-                        onCloseSearch={closeSearch}
-                        onDismissSearch={stopSearching}
+                        // Closing the field keeps the filters set, with their chips, clearing what's typed.
+                        onToggleSearch={() => (fieldOpen ? closeSearch(levelFilters.count > 0) : openSearch())}
+                        onCloseSearch={() => closeSearch(levelFilters.count > 0)}
+                        onDismissSearch={() => dismissSearch(levelFilters.count > 0)}
                         onFocusAssets={() =>
                             panelRef.current?.querySelector<HTMLElement>('[role="listbox"] [role="option"][tabindex="0"]')?.focus()
                         }
+                        onToggleFilters={levelFilters.form ? filtersPanel.toggle : undefined}
+                        filtersOpen={filtersPanel.open}
+                        filterCount={levelFilters.count}
+                        filtersId={filtersPanel.id}
+                        filtersButtonRef={filtersPanel.buttonRef}
                         otherLayout={uploadStep || formingGroup ? undefined : otherLayout}
                         onSwitchLayout={switchLayout}
                         onNewGroup={
@@ -1362,6 +1420,32 @@ const PickerFrame = ({
                         onPaste={pasteFiles}
                     >
                         <div className={styles.grid} data-covered={!!uploadStep || formingGroup}>
+                            {filtersPanel.drawn && !modalFilters && levelFilters.form && levelFilters.params && (
+                                <MediaFilters
+                                    // Each level's own, as each asks the library for its own form.
+                                    key={`filters/${folderId}`}
+                                    ref={filtersPanel.panelRef}
+                                    id={filtersPanel.id}
+                                    form={levelFilters.form}
+                                    params={levelFilters.params}
+                                    count={levelFilters.count}
+                                    heldBack={levelFilters.heldBack}
+                                    leaving={filtersPanel.leaving}
+                                    anchorRef={filtersPanel.buttonRef}
+                                    onClear={filtersPanel.clear}
+                                    onClose={filtersPanel.close}
+                                    onBlur={filtersPanel.handleBlur}
+                                />
+                            )}
+                            {levelFilters.names && (
+                                <MediaFilterChips
+                                    key={`chips/${folderId}`}
+                                    chips={levelFilters.chips}
+                                    onRemove={levelFilters.removeChip}
+                                    onClear={levelFilters.clear}
+                                    onEmptied={() => filtersPanel.buttonRef.current?.focus()}
+                                />
+                            )}
                             {creatingGroup && !newGroupForm && (
                                 <GroupCreate
                                     // Beside the grid, so it can't have the same key, which would leave it behind.
@@ -1413,6 +1497,7 @@ const PickerFrame = ({
                                 section={section}
                                 group={openGroup ?? null}
                                 query={query}
+                                filters={levelFilters.filtered ? levelFilters.filters : undefined}
                                 onUpload={takesFiles ? () => pickerRef.current?.click() : undefined}
                                 slots={slots}
                                 assetSlot={slotProps.asset}
@@ -1509,7 +1594,7 @@ const PickerFrame = ({
                     </>
                 )}
             </div>
-            <div className={cx(styles.foot, fmClasses.mediaPickerFooter)}>
+            <div className={cx(styles.foot, fmClasses.mediaPickerFooter)} inert={filtersPanel.covers}>
                 {asksPicks ? (
                     !chosenEmpty && (
                         <Button
@@ -1553,6 +1638,23 @@ const PickerFrame = ({
                     </Button>
                 )}
             </div>
+            {filtersPanel.drawn && modalFilters && levelFilters.form && levelFilters.params && (
+                <MediaFiltersDialog
+                    // Each level's own, as each asks the library for its own form, and each opening's own,
+                    // so it starts from what's applied.
+                    key={`filters/${folderId}/${filtersPanel.session}`}
+                    ref={filtersPanel.panelRef}
+                    id={filtersPanel.id}
+                    form={levelFilters.form}
+                    params={levelFilters.params}
+                    defaults={levelFilters.defaults}
+                    countOf={levelFilters.countOf}
+                    readinessOf={levelFilters.readinessOf}
+                    leaving={filtersPanel.leaving}
+                    onApply={filtersPanel.apply}
+                    onCancel={filtersPanel.close}
+                />
+            )}
             <div role="status" className={util.visuallyHidden}>
                 {/* A space every other time, so the same message said again is heard again. */}
                 {announcement && `${announcement.message}${announcement.id % 2 === 0 ? " " : ""}`}

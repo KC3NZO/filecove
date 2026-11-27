@@ -83,7 +83,7 @@ Every call takes a `signal`. Calls that change the backend (`rename`, `copy`, `d
 | `download(entries, options)` | downloading folders and several entries as one file (a zip) |
 | `downloadAcross(groups, options)` | downloading a search's results from several folders as one file |
 | `thumbnail(entry, { signal, view, size })` | thumbnails in the list, the grid, the properties and the preview |
-| `search(rootId, query, options)` | search everywhere (the open folder's own search needs nothing) |
+| `search(rootId, query, options)` | search everywhere (the open folder's own search needs nothing), and a media library's search and filters |
 | `properties(entry, { signal })` | the backend's own fields in the properties panel |
 | `updateProperties(entry, values, { signal })` | editing those fields |
 | `measure(folders, options)` | folder totals (files, folders, size, counted all the way down) |

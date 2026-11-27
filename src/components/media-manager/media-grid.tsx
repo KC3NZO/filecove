@@ -121,6 +121,8 @@ interface MediaGridProps {
     group: FileEntry | null;
     /** What's typed in the search field, for the app's `noResults`. */
     query: string;
+    /** What the library's filters held as applied, while any is set, for the app's `noResults`. */
+    filters?: Readonly<Record<string, unknown>>;
     /** Uploads into the level as its Upload button does, for the app's `empty`; missing where it takes no files. */
     onUpload?: () => void;
     /** The app's own states, drawn in their boxes in place of the media manager's (`slots`). */
@@ -215,6 +217,7 @@ const MediaGrid = ({
     section,
     group,
     query,
+    filters,
     onUpload,
     slots,
     assetSlot,
@@ -521,7 +524,7 @@ const MediaGrid = ({
         let drawn: ReactNode = null;
 
         if (hasMedia && NoResults) {
-            drawn = <NoResults section={section} group={group} query={query} />;
+            drawn = <NoResults section={section} group={group} query={query} filters={filters} />;
         } else if (!hasMedia && Empty) {
             drawn = <Empty section={section} group={group} upload={onUpload} />;
         }

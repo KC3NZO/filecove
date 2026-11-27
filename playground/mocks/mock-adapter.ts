@@ -769,10 +769,12 @@ export const createMockAdapter = (
         // case and accents aside, as the folder search matches, found by walking the tree. Folders
         // that can't be read aren't looked in, and dotfiles and what's in dot folders are left out
         // while hidden files aren't shown. The whole tree is walked for each page, which a backend
-        // with an index wouldn't, with the offset of the next page as the cursor.
-        search: (rootId, query, { signal, cursor, showHidden }) =>
+        // with an index wouldn't, with the offset of the next page as the cursor. Nothing typed, which
+        // only a media library's filters ask with, matches everything, for the filters to narrow.
+        search: (rootId, query, { signal, cursor, showHidden, filters }) =>
             respond<SearchResult>(signal, () => {
                 const terms = fold(query).split(/\s+/u).filter(Boolean);
+                const everything = terms.length === 0 && filters !== undefined;
                 const matches: SearchMatch[] = [];
 
                 const walk = (path: string, node: MockNode, trail: FolderRef[], lockedHere: boolean) => {
@@ -783,7 +785,7 @@ export const createMockAdapter = (
 
                         const name = fold(child.name);
 
-                        if (terms.length > 0 && terms.every((term) => name.includes(term))) {
+                        if (everything || (terms.length > 0 && terms.every((term) => name.includes(term)))) {
                             matches.push({ entry: toEntry(path, child, lockedHere), trail });
                         }
 

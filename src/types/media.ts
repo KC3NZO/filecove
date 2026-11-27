@@ -54,11 +54,17 @@ export interface MediaViewed {
 }
 
 /**
- * A media manager's search, while it's open: what's typed, as typed. Closed, it's null, so a closed
- * search has no query. It's an object so it can grow, by addition, without changing what's there.
+ * A media manager's search, while it's open: what's typed, as typed, and what the library's filters
+ * hold. Closed, it's null, so a closed search has no query and no filters. It's an object so it can
+ * grow, by addition, without changing what's there.
  */
 export interface MediaSearch {
     query: string;
+    /**
+     * What the library's filter form holds as the user set it (`MediaSection.filterForm`), by the
+     * app's own keys; left out, the form's defaults, which is nothing set.
+     */
+    filters?: Readonly<Record<string, unknown>>;
 }
 
 /**
@@ -125,6 +131,15 @@ export interface MediaGroupFormParams<V = Record<string, unknown>> extends Media
     sending: boolean;
 }
 
+/**
+ * What a library's filter form is handed (`MediaSection.filterForm`). Its `errors` are always empty,
+ * as nothing refuses a filter, and its `index` 0.
+ */
+export interface MediaFilterFormParams<V = Record<string, unknown>> extends MediaFormParams<V> {
+    /** The group open, which the search goes down from, or `null` at the library's root. */
+    group: FileEntry | null;
+}
+
 /** What a pick's form is handed (`MediaManager`'s `pickForm`). */
 export interface MediaPickFormParams<V = Record<string, unknown>> extends MediaFormParams<V> {
     asset: FileEntry;
@@ -186,6 +201,65 @@ export type MediaUploadForm<V = Record<string, unknown>> = MediaForm<MediaUpload
 
 /** A library's process form (`MediaSection.processForm`). */
 export type MediaProcessForm<V = Record<string, unknown>> = MediaForm<MediaProcessFormParams<V>>;
+
+/**
+ * A filter that's set, as a chip under the library's header (`MediaFilterForm.chips`), which removes
+ * it when pressed.
+ */
+export interface MediaFilterChip<V = Record<string, unknown>> {
+    /** Tells it from the others, as a React key, the same for as long as it's set. */
+    key: string;
+    /** What it says, in the app's language: "Certificate", "German", "Taken in 2024". */
+    label: string;
+    /** What the form holds without it, from what it holds now: `({ type, ...rest }) => rest`. */
+    remove(values: V): V;
+}
+
+/**
+ * How a library's filter form is shown, from the header's Filters button (`MediaManager`'s and
+ * `MediaPicker`'s `filtersVariant`, or the form's own `variant`):
+ *
+ * - `"card"`, a card dropping from the button over the results, as a menu does, the results changing
+ *   behind it as the filters do: what's changed applies a moment after, as typing does, and a press
+ *   outside folds it away. For a few fields.
+ * - `"dialog"`, a dialog over the whole component, the rest of it out of reach meanwhile, wider than the
+ *   card: what's changed applies only with its Apply, and Cancel, Escape or a press around it leaves the
+ *   filters as they were. For a form too big for the card, such as rules of a field, an operator and a
+ *   value, or one whose half-finished changes shouldn't search.
+ *
+ * Both are drawn inside the component rather than portaled out, so a picker in an app's own modal
+ * dialog keeps the focus.
+ */
+export type MediaFiltersVariant = "card" | "dialog";
+
+/**
+ * A library's filter form (`MediaSection.filterForm`). Its `defaults` are nothing set, so they're
+ * required to mean that: a checkbox left unticked as `false`, a list as `[]`. Its `ready` keeps what
+ * it holds from being applied until it says so, such as a range with only one end: in the card, the
+ * filters applied before staying meanwhile, with why under them; in the dialog, its Apply held back,
+ * with why beside it.
+ */
+export type MediaFilterForm<V = Record<string, unknown>> = MediaForm<MediaFilterFormParams<V>> & {
+    /**
+     * How it's shown, in place of the component's `filtersVariant`, for a form that needs one way
+     * wherever it's used, as rules of a field, an operator and a value need the dialog's width.
+     */
+    variant?: MediaFiltersVariant;
+    /**
+     * The filters set, each as a chip under the header, in a row that shows while any is, each
+     * removing itself when pressed, beside Clear all: one a field, or one a value of a list, as a
+     * language among several. Without it, only the badge on the header's Filters button says how many
+     * are set, as the component can't read what the form holds.
+     */
+    chips?(params: MediaFormState<MediaFilterFormParams<V>>): readonly MediaFilterChip<V>[];
+    /**
+     * How many filters are set, for the badge on the header's Filters button and whether anything is
+     * being filtered at all, as a range from two fields is one filter. Without it, how many `chips`
+     * there are, or else the fields whose values differ from `defaults`, an empty text or list
+     * counting as no value.
+     */
+    count?(params: MediaFormState<MediaFilterFormParams<V>>): number;
+};
 
 /** A library's group form (`MediaSection.groupForm`). */
 export type MediaGroupForm<V = Record<string, unknown>> = MediaForm<MediaGroupFormParams<V>> & {
@@ -382,6 +456,23 @@ export interface MediaSection
      */
     // `any`, so a form of values of the app's own shape fits, as a library doesn't know their shape.
     processForm?(asset: FileEntry): MediaProcessForm<any> | null;
+    /**
+     * Filters beside the search, by what this library's assets are, such as a document's language or a
+     * picture's usage: a form as `uploadForm` is, drawing anything and holding what it likes under the
+     * app's own keys, `MediaFields` drawing fields from their definitions, or `null` for none at that
+     * level. Handed the group open, `null` at the root, so a group of datasheets can filter by what only
+     * they have. It shows in a card dropping from the header's Filters button, over the results, or in
+     * a dialog over the component (`filtersVariant`, `MediaFilterForm.variant`), and the filters set
+     * show as chips under the header while it's closed, when the form names them (`chips`). What it
+     * holds goes to the adapter's `search` as `filters`, a moment after it last changed, or with the
+     * dialog's Apply, the results being what's found from the open level down, as the search's are,
+     * with something typed or not. It's part of the search, but not of its field, which it doesn't
+     * open: closing the field clears only what's typed, and going to another level or library clears
+     * it. Needs the adapter's `search`, as the backend applies them. Return the same form object each
+     * time, not one made in the function.
+     */
+    // `any`, so a form of values of the app's own shape fits, as a library doesn't know their shape.
+    filterForm?(group: FileEntry | null): MediaFilterForm<any> | null;
     /**
      * Whether an asset of this library may be chosen, by the app's own rules, such as a stock photo
      * whose licence has run out: `true`, or `false`, or why not, in the app's language, which its

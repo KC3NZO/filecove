@@ -41,16 +41,77 @@
     }
 }
 
-/* The name, or the search field in its place, filling the room up to the buttons, so they never move. */
+/*
+ * The name, or the search field in its place, filling the room up to the buttons, so they never move.
+ * The name, or the path, fades in as it comes back from the search, and as one takes the other's place.
+ */
 .nameSlot {
     flex: 1;
     display: flex;
     align-items: center;
     min-width: 0;
+
+    & > :not([role="search"]) {
+        animation: appear 180ms ease-out;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        & > :not([role="search"]) {
+            animation: none;
+        }
+    }
+}
+
+@keyframes appear {
+    from {
+        opacity: 0;
+    }
+}
+
+/*
+ * The search field opens out of the search button beside its end: uncovered from that end towards
+ * the start, from a stub as round as the button, as its contents fade in.
+ */
+.searchField {
+    animation: open-ltr 240ms cubic-bezier(0.2, 0, 0, 1);
+
+    &:dir(rtl) {
+        animation-name: open-rtl;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        animation: none;
+    }
+}
+
+@keyframes open-ltr {
+    from {
+        clip-path: inset(0 0 0 calc(100% - 34px) round calc(var(--_fm-radius) * 2));
+        opacity: 0;
+    }
+
+    to {
+        clip-path: inset(0 round calc(var(--_fm-radius) * 2));
+    }
+}
+
+@keyframes open-rtl {
+    from {
+        clip-path: inset(0 calc(100% - 34px) 0 0 round calc(var(--_fm-radius) * 2));
+        opacity: 0;
+    }
+
+    to {
+        clip-path: inset(0 round calc(var(--_fm-radius) * 2));
+    }
 }
 
 /* The search's, and New group's: `primary` while what it opens is open. */
 .toggleButton {
+    transition:
+        background-color 150ms,
+        color 150ms;
+
     &[aria-pressed="true"] {
         color: var(--_fm-primary);
     }
@@ -59,6 +120,61 @@
         &[aria-pressed="true"] {
             color: Highlight;
         }
+    }
+}
+
+/*
+ * The filters': `primary` while their card shows or any is set, how many in a badge at its top end
+ * corner, over the icon's edge as a mail app's unread count is, popping in as the count changes.
+ */
+.filtersButton {
+    position: relative;
+    transition:
+        background-color 150ms,
+        color 150ms;
+
+    &[aria-expanded="true"],
+    &[data-active="true"] {
+        color: var(--_fm-primary);
+    }
+
+    @media (forced-colors: active) {
+        &[aria-expanded="true"],
+        &[data-active="true"] {
+            color: Highlight;
+        }
+    }
+}
+
+.badge {
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-end: 0;
+    min-width: 1rem;
+    height: 1rem;
+    padding-inline: 4px;
+    border-radius: 0.5rem;
+    background-color: var(--_fm-primary);
+    color: var(--_fm-primary-contrast);
+    font-size: 0.625rem;
+    font-weight: 700;
+    line-height: 1rem;
+    text-align: center;
+    pointer-events: none;
+    animation: pop 260ms cubic-bezier(0.3, 1.6, 0.6, 1);
+
+    @media (prefers-reduced-motion: reduce) {
+        animation: none;
+    }
+
+    @media (forced-colors: active) {
+        outline: 1px solid CanvasText;
+    }
+}
+
+@keyframes pop {
+    from {
+        scale: 0.4;
     }
 }
 

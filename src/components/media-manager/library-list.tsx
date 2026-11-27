@@ -26,19 +26,22 @@ interface LibraryListProps {
     onClose: () => void;
     /** The app's attributes for the list (`slotProps.libraries`). */
     attributes?: SlotAttributes;
+    /** Out of reach, while the filters' dialog is over the frame. */
+    inert?: boolean;
 }
 
 /**
  * The libraries, the sections in their groups, as a list of places the library shows one of:
  * docked beside it where there's room, or a drawer over it.
  */
-const LibraryList = ({ ref, groups, openId, open, onOpen, onClose, attributes }: LibraryListProps) => {
+const LibraryList = ({ ref, groups, openId, open, onOpen, onClose, attributes, inert }: LibraryListProps) => {
     const { text } = useLocale();
 
     return (
         <nav
             {...attributes}
             ref={ref}
+            inert={inert}
             tabIndex={-1}
             aria-label={text.mediaLibraries}
             className={cx(styles.list, fmClasses.mediaLibraries, attributes?.className)}

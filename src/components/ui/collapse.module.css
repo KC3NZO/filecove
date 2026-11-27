@@ -22,4 +22,11 @@
         min-height: 0;
         overflow: hidden;
     }
+
+    @media (prefers-reduced-motion: reduce) {
+        &,
+        &[data-open="false"] {
+            transition: none;
+        }
+    }
 }

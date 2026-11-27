@@ -157,6 +157,17 @@ export const fmClasses = {
     mediaHeader: "fm-media-header",
     /** The trail of groups gone into. */
     mediaGroupPath: "fm-media-group-path",
+    /** The header's Filters button, `data-active` while any filter is set, its count in a badge. */
+    mediaFiltersButton: "fm-media-filters-button",
+    /** The card of a library's filters over the results, holding the app's filter form, `data-leaving` as it folds away. */
+    mediaFilters: "fm-media-filters",
+    /**
+     * The dialog of a library's filters over the component (`filtersVariant` `"dialog"`), beside
+     * `fm-dialog`, holding the app's filter form, `data-leaving` as it goes.
+     */
+    mediaFiltersDialog: "fm-media-filters-dialog",
+    /** The row under the header of the filters set, as chips (`MediaFilterForm.chips`), and Clear all. */
+    mediaFilterChips: "fm-media-filter-chips",
     /** A library's assets and groups, as tiles or rows. */
     mediaGrid: "fm-media-grid",
     /**
