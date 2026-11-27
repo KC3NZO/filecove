@@ -12,7 +12,7 @@ paths:
   - "src/components/file-manager/header-bar/**"
   - "src/components/file-manager/context-menu/**"
   - "src/components/file-manager/sidebar/**"
-  - "src/components/file-manager/drag-preview.tsx"
+  - "src/components/drag/drag-preview.tsx"
   - "src/components/file-manager/dialogs/**"
   - "src/components/file-manager/content/folder-view.tsx"
   - "src/components/file-manager/content/file-list.tsx"
