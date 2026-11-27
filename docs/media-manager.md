@@ -311,7 +311,7 @@ As the file manager's, each can be controlled:
 
 ## `MediaPicker`
 
-One library to find an asset in and choose it, for a field pointing at an asset of another library, such as a series' poster or a product's manual. It has no list of libraries, no asset view, and nothing for managing; place it in a dialog of your own:
+One library to find an asset in and choose it, for a field pointing at an asset of another library, such as a series' poster or a product's manual. It has no list of libraries and no asset view, and of managing a library only uploading and making groups, where you allow them; place it in a dialog of your own:
 
 ```tsx
 import { MediaPicker } from "filecove";
@@ -321,6 +321,7 @@ import { MediaPicker } from "filecove";
         adapter={adapter}
         section={images}
         allowUpload
+        allowCreateGroups
         onChoose={([choice]) => {
             setPoster({ library: choice.section.id, id: choice.asset.id });
             close();
@@ -330,7 +331,7 @@ import { MediaPicker } from "filecove";
 </Dialog>;
 ```
 
-It takes `multiple`, `maxChoices`, `canSelect`, `selectGroups`, `pickForm` (which adds the selected column), `value`, `defaultValue` (as `{ asset, values? }`), `onChange`, `slots`, `slotProps`, `relistAfter`, `limits`, `localeText` and `locale`. `allowUpload` lets the user upload into it; uploads still running finish when it closes.
+It takes `multiple`, `maxChoices`, `canSelect`, `selectGroups`, `pickForm` (which adds the selected column), `value`, `defaultValue` (as `{ asset, values? }`), `onChange`, `slots`, `slotProps`, `relistAfter`, `limits`, `localeText` and `locale`. `allowUpload` lets the user upload into it; uploads still running are cancelled when it closes. `allowCreateGroups` adds New group, for uploads that want a group of their own: it's offered where the library's `createGroups` allows one, asks the library's `groupForm` (or only a name, through `createFolder`), and goes into the group once it's made, so the next upload lands there. There's no Move in the picker, so make the group first, then upload into it.
 
 ### `MediaPicture`
 

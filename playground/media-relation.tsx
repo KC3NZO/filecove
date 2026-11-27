@@ -21,8 +21,8 @@ import type {
 // A field pointing at an asset of another library, the playground's own, as the media manager knows of
 // no such thing: a group's cover in Images, a series' teaser in Videos and its poster in Images. The dialog and what's kept are the
 // app's, and the field holds the asset as it was chosen, where a real backend would keep its id and send
-// it back so. Only `MediaPicker` and `MediaPicture` are the component's: the first finds or uploads the asset, and
-// nothing can be deleted or moved from it, the second shows it. What's asked of an upload is the library's `uploadForm`, and what's
+// it back so. Only `MediaPicker` and `MediaPicture` are the component's: the first finds or uploads the asset, in a
+// group made there for it if wanted, and nothing can be deleted or moved from it, the second shows it. What's asked of an upload is the library's `uploadForm`, and what's
 // about this use of the asset is the picker's `pickForm`, as a gallery's caption for each picture. A gallery holds several, by the
 // picker's `multiple`, kept as the picks are, each picture with what its form holds.
 
@@ -49,13 +49,21 @@ export const noOverlapping = (
     return !here.some((choice) => choice.trail?.some(({ id }) => id === entry.id)) || "Holds something picked already";
 };
 
-// The same libraries as the page's, without what's for managing them, which a picker doesn't read.
+// What this site's groups hold, by what they are: an album or a season holds only assets, and anything
+// else, a collection or a series, or one not said yet, may hold more groups. The page's libraries
+// make groups by it, and so do the pickers' (`allowCreateGroups`).
+export const holdsGroups = (parent: FileEntry | null) =>
+    parent?.meta?.type !== "Album" && parent?.meta?.type !== "Season";
+
+// The same libraries as the page's, with what a picker reads of them: what it uploads and where groups
+// can be made, as it offers both, but not what's for managing them otherwise, such as `processForm`.
 const VIDEOS: MediaSection = {
     id: "videos",
     label: "Videos",
     kind: "video",
     rootId: "/videos",
     layouts: ["grid", "list"],
+    createGroups: holdsGroups,
     acceptUploads: "video/*",
     uploadForm: videoUploadForm,
 };
@@ -66,6 +74,7 @@ const IMAGES: MediaSection = {
     kind: "image",
     rootId: "/images",
     layouts: ["grid", "list"],
+    createGroups: holdsGroups,
     acceptUploads: "image/*",
     uploadForm: imageUploadForm,
 };
@@ -136,6 +145,7 @@ const RelationField = ({ section, value, onChange, adapter, labelId, disabled }:
                     adapter={adapter}
                     section={section}
                     allowUpload
+                    allowCreateGroups
                     defaultValue={chosen ? [{ asset: chosen }] : undefined}
                     onCancel={() => setOpen(false)}
                     onChoose={([choice]) => {
@@ -207,6 +217,7 @@ const RelationsField = ({ section, maxChoices, value, onChange, adapter, labelId
                     multiple
                     maxChoices={maxChoices}
                     allowUpload
+                    allowCreateGroups
                     pickForm={captionForm}
                     defaultValue={chosen}
                     onCancel={() => setOpen(false)}

@@ -8,7 +8,7 @@ import { groupForm } from "./media-groups";
 import { audioPreviewer, hlsPreviewer } from "./media-previewers";
 import { audioProcessForm, imageProcessForm, videoProcessForm } from "./media-processing";
 import { assetProperties, videoEntryProperties } from "./media-properties";
-import { noOverlapping } from "./media-relation";
+import { holdsGroups, noOverlapping } from "./media-relation";
 import { audioUploadForm, imageUploadForm, videoUploadForm } from "./media-uploads";
 import { siteMediaAdapter, stockMediaAdapter } from "./mocks/mock-media";
 import { savePicks } from "./mocks/mock-save";
@@ -53,10 +53,6 @@ import type {
 // saves the picks to the playground's backend first, which may answer with errors, as Laravel's
 // validation does, handed back to the media manager as they came; the list's own (`media`), which
 // is about no pick, the footer shows, as an app would beside it.
-
-// What this site's groups hold, by what they are: an album or a season holds only assets, and anything
-// else, a collection or a series, or one not said yet, may hold more groups.
-const holdsGroups = (parent: FileEntry | null) => parent?.meta?.type !== "Album" && parent?.meta?.type !== "Season";
 
 /**
  * Whether a stock photo may be used, as the app's own rule: not one whose licence has run out, those

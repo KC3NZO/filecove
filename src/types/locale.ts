@@ -893,6 +893,8 @@ export interface MediaManagerLocaleText
     mediaCreateGroupFailed: string;
     /** Said once it's made; `name` comes isolated. */
     mediaGroupCreated: (name: string) => string;
+    /** Said once it's made in `MediaPicker`, which goes into it; `name` comes isolated. */
+    mediaInNewGroup: (name: string) => string;
     /** A group's details' button opening its form (`MediaSection.groupForm`). */
     mediaEditGroup: string;
     /** That form's title, without one of its own; `name` comes isolated. */
@@ -976,7 +978,7 @@ export interface MediaManagerLocaleText
     mediaDimensions: (width: string, height: string) => string;
     /** A tile's button, and Alt+Enter, opening the asset in the library's place; `name` comes isolated. */
     mediaOpenAsset: (name: string) => string;
-    /** The buttons going back to the library or the group something's in; `library` is its name. */
+    /** The buttons going back to the library or the group something's in; `library` is its name, isolated. */
     mediaBackToLibrary: (library: string) => string;
     /** The asset view's buttons going to the asset before or after it in the library. */
     mediaPreviousAsset: string;

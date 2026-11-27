@@ -3670,7 +3670,7 @@ const MediaFrame = ({
                                 section={section}
                                 adapter={sectionAdapter}
                                 form={newGroupForm}
-                                backLabel={text.mediaBackToLibrary(levelName)}
+                                backLabel={text.mediaBackToLibrary(isolate(levelName))}
                                 onCancel={closeNewGroup}
                                 onDone={(made) => made && groupCreated(made)}
                                 onLeft={() => relistAll(sectionAdapter)}
@@ -3695,7 +3695,7 @@ const MediaFrame = ({
                                 backLabel={
                                     shownMove.levelKey === undefined
                                         ? text.mediaBackToAsset(isolate((viewed?.entry ?? shownMove.entries[0]).name))
-                                        : text.mediaBackToLibrary(levelName)
+                                        : text.mediaBackToLibrary(isolate(levelName))
                                 }
                                 onCancel={closeMove}
                                 onMove={startMove}

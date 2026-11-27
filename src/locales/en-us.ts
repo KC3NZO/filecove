@@ -537,6 +537,7 @@ export const enUS: LocaleText = {
     mediaGroupName: "Group name",
     mediaCreateGroupFailed: "Couldn't create the group.",
     mediaGroupCreated: (name) => `Created ${name}`,
+    mediaInNewGroup: (name) => `Created ${name}, now in it`,
     mediaEditGroup: "Edit",
     mediaEditGroupTitle: (name) => `Edit “${name}”`,
     mediaSaveGroup: "Save",

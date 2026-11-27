@@ -39,8 +39,9 @@ export interface MediaPickerProps<V = Record<string, unknown>> extends RootAttri
     /**
      * The one library to pick from, the same object a `MediaManager` takes. Its `layouts`,
      * `renderAsset`, `renderGroup`, `groupHeader`, `selectable`, `acceptUploads`, `uploadForm` and
-     * `pickForm` count here too; what's for managing it, such as `createGroups`, `groupForm` and `processForm`, has no
-     * place here and is left unread. Changing it, or its adapter, starts the picker afresh.
+     * `pickForm` count here too, and with `allowCreateGroups`, `createGroups` and `groupForm`; what's
+     * for managing it, such as `processForm`, has no place here and is left unread. Changing it, or its
+     * adapter, starts the picker afresh.
      */
     section: MediaSection;
     /**
@@ -103,6 +104,15 @@ export interface MediaPickerProps<V = Record<string, unknown>> extends RootAttri
      * goes.
      */
     allowUpload?: boolean;
+    /**
+     * Whether groups can be made here, for uploads that want a group of their own, by New group in the
+     * header: off by default, as `allowUpload` is. It's offered where the library's `createGroups` says
+     * one can be made in the level open, as in the media manager, asking the library's `groupForm`
+     * where the adapter has `createGroup`, or else only a name, where it has `createFolder`, and not in
+     * a `readOnly` library or a level that refuses writing. Once it's made, the picker goes into it, so
+     * what's uploaded next goes there.
+     */
+    allowCreateGroups?: boolean;
     /**
      * The library's states drawn as the app's own components (`empty`, `noResults`, `error`,
      * `loading`), each in the box the picker's own takes. Keep them outside the app's component, as
@@ -170,9 +180,9 @@ const numberOf = (adapter: FileAdapter) => {
 /**
  * One library to find an asset in and choose it, for a field that points at an asset of another
  * library, such as a series' teaser or a video's poster: its assets and groups, a search by name, and,
- * when the app allows it, uploading what isn't there yet. It's a sibling of `MediaManager` built from
- * the same parts, with nothing for managing a library: no list of libraries, no asset view, and nothing
- * to delete, move or make a group with, so none of that needs turning off. With `pickForm`, what's
+ * when the app allows it, uploading what isn't there yet and making a group for it. It's a sibling of
+ * `MediaManager` built from the same parts, with nothing else for managing a library: no list of
+ * libraries, no asset view, and nothing to delete or move, so none of that needs turning off. With `pickForm`, what's
  * selected is listed beside the library, each with the app's form for this use of it. It has no dialog
  * of its own, as a picker's place is the app's.
  */
@@ -187,6 +197,7 @@ const MediaPicker = <V,>({
     canSelect,
     selectGroups = false,
     allowUpload = false,
+    allowCreateGroups = false,
     slots = NO_SLOTS,
     slotProps = NO_SLOT_PROPS,
     value,
@@ -242,6 +253,7 @@ const MediaPicker = <V,>({
                             canSelect={canSelect as PickerFrameProps["canSelect"]}
                             selectGroups={selectGroups}
                             allowUpload={allowUpload}
+                            allowCreateGroups={allowCreateGroups}
                             value={value as PickerFrameProps["value"]}
                             defaultValue={defaultValue as PickerFrameProps["defaultValue"]}
                             onChange={onChange as PickerFrameProps["onChange"]}

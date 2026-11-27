@@ -27,6 +27,7 @@ import {
     checkMediaUpload,
     chooseHeldBy,
     groupPicksOf,
+    groupRule,
     groupsOfTrail,
     holdOf,
     layoutsOf,
@@ -49,8 +50,10 @@ import UploadPanel from "../uploads/upload-panel";
 import { choiceKey } from "./choice-list";
 import ChoicesPane from "./choices-pane";
 import DropZone from "./drop-zone";
+import GroupCreate from "./group-create";
 import { MediaFormBody } from "./media-form";
 import MediaGrid from "./media-grid";
+import MediaGroup from "./media-group";
 import MediaHeader from "./media-header";
 import MediaUpload from "./media-upload";
 import styles from "./picker-frame.module.css";
@@ -97,6 +100,8 @@ export interface PickerFrameProps {
     /** Whether groups can be selected as well as assets. */
     selectGroups: boolean;
     allowUpload: boolean;
+    /** Whether New group is offered, where the library makes groups. */
+    allowCreateGroups: boolean;
     value: readonly MediaPickerValue[] | undefined;
     defaultValue: readonly MediaPickerValue[] | undefined;
     onChange: ((choices: MediaChoice[]) => void) | undefined;
@@ -128,6 +133,8 @@ interface LevelFocus {
     waited: boolean;
     /** What asked for it, as the upload panel's Show, which still having the focus hasn't gone on. */
     from?: Element | null;
+    /** Whether Upload takes it where the level holds nothing, as a group just made does. */
+    upload?: boolean;
 }
 
 /** Files given to the library, as checked before they're sent, and what it asks of them. */
@@ -222,6 +229,7 @@ const PickerFrame = ({
     canSelect,
     selectGroups,
     allowUpload,
+    allowCreateGroups,
     value,
     defaultValue,
     onChange,
@@ -291,6 +299,9 @@ const PickerFrame = ({
     const arrivalCount = useRef(0);
     const pickerRef = useRef<HTMLInputElement>(null);
     const uploadButtonRef = useRef<HTMLButtonElement>(null);
+    // The level New group was pressed in, by its id, so it's open only there.
+    const [creatingAt, setCreatingAt] = useState<string | null>(null);
+    const newGroupRef = useRef<HTMLButtonElement>(null);
 
     const relist = useCallback(
         (served: FileAdapter, folderIds: string[]) => {
@@ -759,6 +770,7 @@ const PickerFrame = ({
             setPicks((previous) => (previous.anchor === null ? previous : { ...previous, anchor: null }));
             stopSearching();
             setUploadStep(null);
+            setCreatingAt(null);
             announce(text.mediaInGroup(isolate(next.at(-1)?.name ?? section.label)));
         },
         [stopSearching, announce, text, section.label, setPicks],
@@ -783,8 +795,8 @@ const PickerFrame = ({
     const levelUp = useCallback(() => goToLevel(trail.length - 1), [goToLevel, trail.length]);
 
     // The focus goes in and comes back with the user, once what it goes to is listed: the group left,
-    // or the first thing in the level, or with nothing to take it, the search. If that took a moment
-    // and the focus went elsewhere meanwhile, it stays there.
+    // or the first thing in the level, or with nothing to take it, the search, or Upload when that was
+    // asked for. If that took a moment and the focus went elsewhere meanwhile, it stays there.
     useLayoutEffect(() => {
         const asked = levelFocusRef.current;
 
@@ -808,7 +820,7 @@ const PickerFrame = ({
         }
 
         if (!found || !gridRef.current?.focusAt(index)) {
-            searchButtonRef.current?.focus();
+            ((asked.upload ? uploadButtonRef.current : null) ?? searchButtonRef.current)?.focus();
         }
     }, [shownEntries, state?.status, folderId, searchButtonRef]);
 
@@ -896,13 +908,53 @@ const PickerFrame = ({
         ],
     );
 
+    // Whether the open level can be changed, by its listing's permissions and its group's own.
+    const writable = allows("write", state?.permissions, openGroup?.permissions);
+
     // Whether the open level takes files: only when the app allows it here, and its library can have them.
     const takesFiles =
-        allowUpload &&
-        !!adapter.upload &&
-        takesUploads(section) &&
+        allowUpload && !!adapter.upload && takesUploads(section) && state?.status !== "error" && writable;
+
+    // Whether a group can be made in the open level, when the app allows it here, by the media
+    // manager's rules: its library says so for this level, and its adapter makes one from what the
+    // library's form holds, or else from a name.
+    const newGroupForm = useMemo(
+        () =>
+            allowCreateGroups && section.groupForm && adapter.createGroup
+                ? section.groupForm({ group: null, parent: openGroup ?? null })
+                : null,
+        [allowCreateGroups, section, adapter, openGroup],
+    );
+    const createsGroups =
+        allowCreateGroups &&
+        !!groupRule(section, openGroup ?? null) &&
+        (!!newGroupForm || !!adapter.createFolder) &&
+        !section.readOnly &&
         state?.status !== "error" &&
-        allows("write", state?.permissions, openGroup?.permissions);
+        writable;
+    const creatingGroup = createsGroups && creatingAt === folderId;
+    // Its form is a step in the library's place; a name alone is asked above it.
+    const formingGroup = creatingGroup && !!newGroupForm;
+
+    const closeNewGroup = () => {
+        setCreatingAt(null);
+        newGroupRef.current?.focus();
+    };
+
+    // Made: the level it's in is listed again and the picker goes into it, as it was made to hold
+    // what's uploaded next, Upload taking the focus while it holds nothing. Being in it says where the
+    // picker is, so that's said with its being made.
+    const groupCreated = (group: FileEntry) => {
+        setCreatingAt(null);
+        relist(adapter, [folderId]);
+        showLevel([...trail, group], null);
+
+        if (levelFocusRef.current) {
+            levelFocusRef.current.upload = true;
+        }
+
+        announce(text.mediaInNewGroup(isolate(group.name)));
+    };
 
     const uploads = useUploadQueue(relist, text.keptBothName);
 
@@ -953,7 +1005,7 @@ const PickerFrame = ({
         setUploadStep(null);
     }, []);
 
-    const searchable = !uploadStep;
+    const searchable = !uploadStep && !formingGroup;
 
     // How many the search found once it's answered, said for each new query, as nothing else says it.
     const matchCount =
@@ -965,7 +1017,7 @@ const PickerFrame = ({
 
     const patterns = useMemo(() => uploadPatterns(section), [section]);
     const { dropping, offerDrop, leaveDrop, takeDrop, pasteFiles } = useFilesDrop(
-        takesFiles && !uploadStep,
+        takesFiles && !uploadStep && !formingGroup,
         patterns,
         askUpload,
     );
@@ -1269,13 +1321,17 @@ const PickerFrame = ({
                         onFocusAssets={() =>
                             panelRef.current?.querySelector<HTMLElement>('[role="listbox"] [role="option"][tabindex="0"]')?.focus()
                         }
-                        otherLayout={uploadStep ? undefined : otherLayout}
+                        otherLayout={uploadStep || formingGroup ? undefined : otherLayout}
                         onSwitchLayout={switchLayout}
-                        onNewGroup={undefined}
-                        newGroupLabel=""
-                        creatingGroup={false}
-                        newGroupRef={null}
-                        onUpload={takesFiles ? () => pickerRef.current?.click() : undefined}
+                        onNewGroup={
+                            createsGroups && !uploadStep
+                                ? () => (creatingGroup ? closeNewGroup() : setCreatingAt(folderId))
+                                : undefined
+                        }
+                        newGroupLabel={newGroupForm?.title ?? text.mediaNewGroup}
+                        creatingGroup={creatingGroup}
+                        newGroupRef={newGroupRef}
+                        onUpload={takesFiles && !formingGroup ? () => pickerRef.current?.click() : undefined}
                         uploadRef={uploadButtonRef}
                         attributes={slotProps.header}
                     />
@@ -1305,7 +1361,18 @@ const PickerFrame = ({
                         onDrop={takeDrop}
                         onPaste={pasteFiles}
                     >
-                        <div className={styles.grid} data-covered={!!uploadStep}>
+                        <div className={styles.grid} data-covered={!!uploadStep || formingGroup}>
+                            {creatingGroup && !newGroupForm && (
+                                <GroupCreate
+                                    // Beside the grid, so it can't have the same key, which would leave it behind.
+                                    key={`new/${folderId}`}
+                                    adapter={adapter}
+                                    parentId={folderId}
+                                    onCancel={closeNewGroup}
+                                    onCreated={groupCreated}
+                                    onLeft={() => relist(adapter, [folderId])}
+                                />
+                            )}
                             <MediaGrid
                                 key={folderId}
                                 ref={gridRef}
@@ -1364,6 +1431,21 @@ const PickerFrame = ({
                                     sendUpload(uploadStep.into, uploadStep.check.files, values);
                                     closeUploadStep();
                                 }}
+                            />
+                        )}
+                        {formingGroup && newGroupForm && (
+                            <MediaGroup
+                                key={`new/${folderId}`}
+                                group={null}
+                                parent={openGroup ?? null}
+                                parentId={folderId}
+                                section={section}
+                                adapter={adapter}
+                                form={newGroupForm}
+                                backLabel={text.mediaBackToLibrary(isolate(levelName))}
+                                onCancel={closeNewGroup}
+                                onDone={(made) => made && groupCreated(made)}
+                                onLeft={() => relist(adapter, [folderId])}
                             />
                         )}
                         {dropping && <DropZone label={text.mediaDropToUpload(isolate(levelName))} />}
