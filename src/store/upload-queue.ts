@@ -7,8 +7,10 @@ import type {
     FileAdapter,
     FileEntry,
     FolderContents,
+    FolderMaker,
     FolderRef,
     FolderUpload,
+    FolderUploadOptions,
     UploadFailure,
     UploadItem,
     UploadResult,
@@ -69,6 +71,8 @@ interface FolderStep {
     parent?: FolderStep;
     /** Its id, once made, or from the start for a folder merged into. */
     id?: string;
+    /** Its entry, once made, or for a folder merged into, as listed, or as the host gave it. */
+    entry?: FileEntry;
     merge: boolean;
     /**
      * Whether making it was tried before, so it may have been made, by a call that failed or was
@@ -96,6 +100,10 @@ interface Job {
     upload?: FolderUpload;
     /** Files a folder upload leaves out for their type. */
     accepts?: (file: File) => boolean;
+    /** Makes a folder upload's folders in place of the adapter's `createFolder`. */
+    makeFolder?: FolderMaker;
+    /** The entry of the folder a folder upload goes into, when the host has it. */
+    folderEntry?: FileEntry;
     /** A folder upload's folder, once read. */
     root?: FolderStep;
     reading: boolean;
@@ -329,6 +337,7 @@ export const createUploadQueue = (
                 moreFailures: job.unlisted,
                 progress: job.size > 0 ? sent / job.size : undefined,
                 entryId: job.root?.state === "done" ? job.root.id : undefined,
+                entry: job.root?.state === "done" ? job.root.entry : undefined,
             };
         } else {
             const [step] = job.files;
@@ -373,6 +382,7 @@ export const createUploadQueue = (
 
             if (there?.kind === "folder" && allows("write", there.permissions)) {
                 child.id = there.id;
+                child.entry = there;
                 child.merge = true;
             } else if (there) {
                 child.name = freeName(child.name, taken, { keptBothName });
@@ -512,6 +522,7 @@ export const createUploadQueue = (
                     taken.add(step.name);
                     step.merge = false;
                     step.id = undefined;
+                    step.entry = undefined;
 
                     if (job.upload && !step.parent) {
                         job.upload = { ...job.upload, name: step.name };
@@ -527,6 +538,7 @@ export const createUploadQueue = (
 
                     if (there?.kind === "folder") {
                         step.id = there.id;
+                        step.entry = there;
                         step.merge = true;
 
                         if (step.folders.length + step.files.length > 0) {
@@ -538,16 +550,28 @@ export const createUploadQueue = (
                 }
 
                 if (step.kind === "folder") {
-                    if (!adapter.createFolder) {
+                    if (!job.makeFolder && !adapter.createFolder) {
                         throw new Error("Not supported here.");
                     }
 
-                    checkName(adapter, step.name, "folder", targetOf(job, step) as string);
+                    const into = targetOf(job, step) as string;
+                    // The folder it goes in, for the host's way of making it.
+                    const parent = step.parent ? step.parent.entry : job.folderEntry;
+
+                    checkName(adapter, step.name, "folder", into);
                     step.tried = true;
 
-                    const made = await adapter.createFolder(targetOf(job, step) as string, step.name, { signal });
+                    // The host's way, or else the adapter's.
+                    const made = job.makeFolder
+                        ? await job.makeFolder(into, step.name, parent, { signal })
+                        : await adapter.createFolder?.(into, step.name, { signal });
+
+                    if (!made) {
+                        throw new Error("Not supported here.");
+                    }
 
                     step.id = made.id;
+                    step.entry = made;
 
                     return;
                 }
@@ -650,6 +674,7 @@ export const createUploadQueue = (
 
                 root.name = upload.name;
                 root.id = upload.mergeInto;
+                root.entry = upload.mergeInto !== undefined ? upload.merged : undefined;
                 root.merge = upload.mergeInto !== undefined;
                 job.reading = false;
                 job.root = root;
@@ -809,19 +834,20 @@ export const createUploadQueue = (
 
         /**
          * Queues folders to be uploaded into `folder` through `adapter`, which takes uploads and
-         * makes folders, each with everything in it, read first. Files `accepts` refuses are left
-         * out, and so are folders that held nothing else. With "replace", a folder merged into
-         * gets the files with names it has already in their place, and folders merged into theirs,
-         * while a file and a folder sharing a name are kept both, as is what shares a name with a
-         * file or folder whose permissions refuse writing. Returns the ids of their
-         * uploads, in the order of `folders`.
+         * makes folders, or `options.makeFolder` makes them, each with everything in it, read first.
+         * Files `options.accepts` refuses are left out, and so are folders that held nothing else.
+         * With "replace", a folder merged into gets the files with names it has already in their
+         * place, and folders merged into theirs, while a file and a folder sharing a name are kept
+         * both, as is what shares a name with a file or folder whose permissions refuse writing.
+         * `options.values` goes to the adapter with every file. Returns the ids of their uploads, in
+         * the order of `folders`.
          */
         addFolders(
             adapter: FileAdapter,
             folder: FolderRef,
             folders: FolderUpload[],
             conflict: ConflictPolicy,
-            accepts?: (file: File) => boolean,
+            { accepts, values, makeFolder, folderEntry }: FolderUploadOptions = {},
         ) {
             if (folders.length === 0) {
                 return [];
@@ -830,13 +856,14 @@ export const createUploadQueue = (
             const ids = folders.map((upload) => {
                 const id = nextId++;
                 const job = enqueue(
-                    { ...blank(), upload, accepts },
+                    { ...blank(), upload, accepts, makeFolder, folderEntry },
                     {
                         kind: "folder",
                         id,
                         adapter,
                         folder,
                         conflict,
+                        values,
                         status: "uploading",
                         name: upload.name,
                         size: 0,

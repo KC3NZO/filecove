@@ -340,6 +340,13 @@ const MediaApp = () => {
                     >
                         Upload…
                     </Button>
+                    <Button
+                        size="small"
+                        color="inherit"
+                        onClick={() => api.current?.uploadFolder() || say("No folder can be uploaded here")}
+                    >
+                        Upload a folder…
+                    </Button>
                     <Button size="small" color="inherit" onClick={() => api.current?.select([])}>
                         Clear selection
                     </Button>

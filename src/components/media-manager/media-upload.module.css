@@ -38,3 +38,27 @@
     border-top: 1px solid;
     border-color: var(--_fm-divider);
 }
+
+/* A folder's line: its name over what it holds, or why it's left out. */
+.folderText {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.folderIcon {
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    color: var(--_fm-icon);
+}
+
+.folderDetail {
+    color: var(--_fm-text-secondary);
+}
+
+/* One left out, as it couldn't be read or holds nothing the library takes. */
+.file[data-left-out="true"] .fileName {
+    color: var(--_fm-text-secondary);
+}

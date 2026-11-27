@@ -119,5 +119,8 @@ export const groupForm = ({ group, parent }: MediaGroupTarget): MediaGroupForm =
                   ? "An album needs a cover."
                   : true,
         render: (form) => <GroupFields {...form} />,
+        // A folder dropped makes a collection at the root, an album in a collection and a season in a
+        // series, named as the folder; one inside an album or a season is refused by `holdsGroups`.
+        fromFolder: ({ name }) => ({ name, type: types.includes("Collection") ? "Collection" : types[0] }),
     };
 };

@@ -4,7 +4,7 @@ import type { ReactNode, SetStateAction } from "react";
 import { useAnnouncer } from "../../hooks/use-announcer";
 import { useAssetStates } from "../../hooks/use-asset-states";
 import { useChosenColumn } from "../../hooks/use-chosen-column";
-import { useFilesDrop } from "../../hooks/use-files-drop";
+import { useFilesDrop, usePicksFolders } from "../../hooks/use-files-drop";
 import { useData, useFolder } from "../../hooks/use-folder";
 import { useLocale } from "../../hooks/use-locale";
 import { useMatchCount } from "../../hooks/use-match-count";
@@ -20,13 +20,14 @@ import util from "../../styles/util.module.css";
 import { isolate } from "../../utils/bidi";
 import { focusLost } from "../../utils/dom";
 import { NO_ERRORS } from "../../utils/field-errors";
-import { carriesFiles, takesUploads, uploadPatterns } from "../../utils/files";
+import { acceptsFile, carriesFiles, pickedFolder, takesUploads, uploadPatterns } from "../../utils/files";
 import { isHidden } from "../../utils/hidden";
 import { countLimit } from "../../utils/limits";
 import {
     byDate,
     checkMediaUpload,
     chooseHeldBy,
+    groupMaker,
     groupPicksOf,
     groupRule,
     groupsOfTrail,
@@ -36,6 +37,7 @@ import {
     pickFormOf,
     uploadPlaceName,
     uploadPlaceOf,
+    uploadWorksOf,
     withState,
     workOf,
 } from "../../utils/media";
@@ -68,6 +70,7 @@ import type {
     FileAdapter,
     FileEntry,
     FileUploadItem,
+    FolderUpload,
     FollowedAssets,
     MediaAssetDraw,
     MediaGridHandle,
@@ -148,6 +151,8 @@ interface LevelFocus {
 interface UploadStep {
     key: number;
     into: { id: string; name: string };
+    /** That level's group, `null` at the library's root, which folders given are made groups in. */
+    holder: FileEntry | null;
     check: MediaUploadCheck;
     form: MediaUploadForm | null;
 }
@@ -211,7 +216,7 @@ const handedCopy = (choice: MediaChoice): MediaChoice => {
 
 const NO_FOLLOWED: readonly FollowedAssets[] = [];
 const NO_ARRIVALS: readonly Arrival[] = [];
-const NO_UPLOADS: readonly FileUploadItem[] = [];
+const NO_UPLOADS: readonly UploadItem[] = [];
 const NO_HOLDS: ReadonlyMap<string, AssetHold> = new Map();
 
 /** How long a file just uploaded is waited for in the listing, in ms. */
@@ -347,6 +352,9 @@ const PickerFrame = ({
     const arrivedRef = useRef(new Set<number>());
     const arrivalCount = useRef(0);
     const pickerRef = useRef<HTMLInputElement>(null);
+    // The browser's folder picker, a file input of its own, as it can't take files and folders at once.
+    const folderPickerRef = useRef<HTMLInputElement>(null);
+    const foldersPickable = usePicksFolders();
     const uploadButtonRef = useRef<HTMLButtonElement>(null);
     // The level New group was pressed in, by its id, so it's open only there.
     const [creatingAt, setCreatingAt] = useState<string | null>(null);
@@ -984,6 +992,9 @@ const PickerFrame = ({
     const creatingGroup = createsGroups && creatingAt === folderId;
     // Its form is a step in the library's place; a name alone is asked above it.
     const formingGroup = creatingGroup && !!newGroupForm;
+    // Whether folders given are made groups, which both uploading and making groups have to be allowed
+    // for, and where a form makes them, it has to say what a folder makes (`fromFolder`).
+    const takesFolders = takesFiles && createsGroups && (!newGroupForm || !!newGroupForm.fromFolder);
 
     const closeNewGroup = () => {
         setCreatingAt(null);
@@ -1009,15 +1020,39 @@ const PickerFrame = ({
 
     useLayoutEffect(() => uploads.queue.setMaxActive(uploadLimit), [uploads.queue, uploadLimit]);
 
+    // The groups folders uploaded are filling, which their tiles show as work usable meanwhile, beside
+    // what the backend's doing to the assets.
+    const shownWorks = useMemo(() => {
+        const filling = uploadWorksOf(uploads.items, adapter, { text, formatPercent });
+
+        return filling.size === 0 ? works : new Map([...works, ...filling]);
+    }, [uploads.items, adapter, text, formatPercent, works]);
+
+    // Files into the level open, each its own upload, and folders, each made a group there with
+    // everything in it by the library's rules for groups, sent with what the upload form held.
     const sendUpload = useCallback(
-        (into: UploadStep["into"], files: File[], values: Readonly<Record<string, unknown>> | undefined) => {
-            const ids = uploads.queue.add(adapter, into, files, "keepBoth", values);
+        (
+            into: UploadStep["into"],
+            holder: FileEntry | null,
+            files: File[],
+            values: Readonly<Record<string, unknown>> | undefined,
+            groups: FolderUpload[] = [],
+        ) => {
+            const ids = [
+                ...uploads.queue.add(adapter, into, files, "keepBoth", values),
+                ...uploads.queue.addFolders(adapter, into, groups, "keepBoth", {
+                    accepts: (file) => acceptsFile(uploadPatterns(section), file),
+                    values,
+                    makeFolder: groupMaker(section, adapter, text.mediaGroupRefusedIn),
+                    folderEntry: holder ?? undefined,
+                }),
+            ];
             // Files only go into the level open, a step covering it while it asks first.
             const level: UploadLevel = { folderId: into.id, trail };
 
             setUploadLevels((previous) => new Map([...previous, ...ids.map((id): [number, UploadLevel] => [id, level])]));
         },
-        [uploads.queue, adapter, trail],
+        [uploads.queue, adapter, trail, section, text],
     );
 
     // What was picked, dropped or pasted: checked first, and sent at once when there's nothing to ask or
@@ -1029,20 +1064,54 @@ const PickerFrame = ({
             }
 
             const into = { id: folderId, name: levelName };
-            const check = checkMediaUpload(section, adapter, dropped, folderId);
-            const form = check.files.length > 0 ? (section.uploadForm?.(check.files) ?? null) : null;
+            const holder = openGroup ?? null;
+            const check = checkMediaUpload(
+                section,
+                adapter,
+                dropped,
+                folderId,
+                takesFolders
+                    ? { listed: state?.entries ?? NO_ENTRIES, form: newGroupForm, keptBothName: text.keptBothName }
+                    : undefined,
+            );
+            // Folders are read on the step first, which asks the form of their files too.
+            const form =
+                check.files.length > 0 && check.groups.length === 0 ? (section.uploadForm?.(check.files) ?? null) : null;
+            const leftOut = check.refused.length + check.folders.length + check.misnamed.length > 0;
 
-            if (check.refused.length + check.folders.length + check.misnamed.length === 0 && !form) {
-                sendUpload(into, check.files, undefined);
+            if (!leftOut && !form && check.groups.length === 0) {
+                sendUpload(into, holder, check.files, undefined);
 
                 return;
             }
 
             uploadStepCount.current += 1;
-            setUploadStep({ key: uploadStepCount.current, into, check, form });
+            setUploadStep({ key: uploadStepCount.current, into, holder, check, form });
         },
-        [takesFiles, folderId, levelName, section, adapter, sendUpload],
+        [
+            takesFiles,
+            takesFolders,
+            folderId,
+            levelName,
+            openGroup,
+            section,
+            adapter,
+            state?.entries,
+            newGroupForm,
+            text,
+            sendUpload,
+        ],
     );
+
+    // Opens the browser's folder picker, which only opens from a click or a key press.
+    const pickFolder = useCallback(() => {
+        const picker = folderPickerRef.current;
+
+        if (picker) {
+            picker.webkitdirectory = true;
+            picker.click();
+        }
+    }, []);
 
     const closeUploadStep = useCallback(() => {
         const step = panelRef.current?.querySelector("section");
@@ -1080,7 +1149,8 @@ const PickerFrame = ({
             const { id, status, entryId } = item;
             const level = uploadLevels.get(id);
 
-            if (status !== "done" || arrivedRef.current.has(id)) {
+            // A folder made a group shows as its listing has it, never selected, its files being in it.
+            if (status !== "done" || arrivedRef.current.has(id) || item.kind === "folder") {
                 return;
             }
 
@@ -1189,19 +1259,23 @@ const PickerFrame = ({
     }, [state?.status, library, arrivals, folderId, trail, section, multiple, selectedIds, refusalOf, fitting, choices, sayFull]);
 
     // The open level's uploads, before what it holds: those waiting or being sent, and those done until
-    // they're listed.
+    // they're listed. A folder shows until the group made of it is listed, whose tile then says how far
+    // its upload has got.
     const shownUploads = useMemo(() => {
         // Not what the backend has in another group, which isn't waited for here.
         const waiting = new Set(arrivals.flatMap((arrival) => (arrival.placed ? [] : arrival.uploadId)));
-        const shown = uploads.items.filter(
-            (item): item is FileUploadItem =>
-                item.kind === "file" &&
-                uploadLevels.get(item.id)?.folderId === folderId &&
-                (item.status === "queued" || item.status === "uploading" || waiting.has(item.id)),
-        );
+        const listedIds = new Set(level.map(({ id }) => id));
+        const shown = uploads.items.filter((item) => {
+            const active = item.status === "queued" || item.status === "uploading";
+            const here = uploadLevels.get(item.id)?.folderId === folderId;
+
+            return item.kind === "folder"
+                ? here && active && !(item.entryId !== undefined && listedIds.has(item.entryId))
+                : here && (active || waiting.has(item.id));
+        });
 
         return shown.length > 0 ? shown : NO_UPLOADS;
-    }, [folderId, arrivals, uploads.items, uploadLevels]);
+    }, [folderId, arrivals, uploads.items, uploadLevels, level]);
 
     const clearUploads = useCallback(() => {
         uploads.queue.clear();
@@ -1224,15 +1298,31 @@ const PickerFrame = ({
     );
 
     const canShowUpload = useCallback(
-        (item: UploadItem) => !!uploadLevels.get(item.id)?.placed && item.adapter === adapter,
+        (item: UploadItem) =>
+            (item.kind === "folder" ? !!item.entry : !!uploadLevels.get(item.id)?.placed) && item.adapter === adapter,
         [uploadLevels, adapter],
     );
 
     // What the backend had already, or put in another group, is gone to, its tile taking the focus once
-    // it's listed, as there's no asset view here; one in the level shown takes it at once.
+    // it's listed, as there's no asset view here; one in the level shown takes it at once. A folder goes
+    // into the group made of it.
     const showUpload = useCallback(
         (item: UploadItem) => {
-            const placed = uploadLevels.get(item.id)?.placed;
+            const uploaded = uploadLevels.get(item.id);
+
+            if (item.kind === "folder") {
+                if (uploaded && item.entry && canShowUpload(item)) {
+                    showLevel([...uploaded.trail, item.entry], null);
+
+                    if (levelFocusRef.current) {
+                        levelFocusRef.current.from = document.activeElement;
+                    }
+                }
+
+                return;
+            }
+
+            const placed = uploaded?.placed;
 
             if (!placed || !canShowUpload(item)) {
                 return;
@@ -1391,8 +1481,28 @@ const PickerFrame = ({
                         newGroupRef={newGroupRef}
                         onUpload={takesFiles && !formingGroup ? () => pickerRef.current?.click() : undefined}
                         uploadRef={uploadButtonRef}
+                        onUploadFolder={
+                            takesFolders && foldersPickable && !formingGroup && !uploadStep ? pickFolder : undefined
+                        }
                         attributes={slotProps.header}
                     />
+                    {takesFolders && (
+                        <input
+                            ref={folderPickerRef}
+                            type="file"
+                            hidden
+                            tabIndex={-1}
+                            onChange={(event) => {
+                                const folder = pickedFolder(Array.from(event.target.files ?? []));
+
+                                event.target.value = "";
+
+                                if (folder) {
+                                    askUpload({ files: [], folders: [folder] });
+                                }
+                            }}
+                        />
+                    )}
                     {takesFiles && (
                         <input
                             ref={pickerRef}
@@ -1479,7 +1589,7 @@ const PickerFrame = ({
                                 label={levelName}
                                 selectedIds={selectedIds}
                                 holds={holds}
-                                works={works}
+                                works={shownWorks}
                                 groupChecks={groupPicks.checks}
                                 full={full}
                                 multiple={multiple}
@@ -1512,8 +1622,8 @@ const PickerFrame = ({
                                 check={uploadStep.check}
                                 form={uploadStep.form}
                                 onCancel={closeUploadStep}
-                                onUpload={(values) => {
-                                    sendUpload(uploadStep.into, uploadStep.check.files, values);
+                                onUpload={(values, groups) => {
+                                    sendUpload(uploadStep.into, uploadStep.holder, uploadStep.check.files, values, groups);
                                     closeUploadStep();
                                 }}
                             />

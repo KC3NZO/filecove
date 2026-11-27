@@ -75,6 +75,11 @@ interface MediaHeaderProps {
     /** Picks files to upload into the level open; missing while it takes none. */
     onUpload: (() => void) | undefined;
     uploadRef: Ref<HTMLButtonElement>;
+    /**
+     * Picks a folder to make a group of at the level open; missing while it takes none, or the browser
+     * can't pick folders.
+     */
+    onUploadFolder?: () => void;
     /** The app's attributes for the header (`slotProps.header`). */
     attributes?: SlotAttributes;
 }
@@ -127,6 +132,7 @@ const MediaHeader = ({
     actions = NO_ACTIONS,
     onUpload,
     uploadRef,
+    onUploadFolder,
     attributes,
 }: MediaHeaderProps) => {
     const { text, formatNumber } = useLocale();
@@ -305,6 +311,11 @@ const MediaHeader = ({
                     inline={INLINE_ACTIONS}
                     collapses
                 />
+                {onUploadFolder && (
+                    <TooltipIconButton label={text.mediaUploadFolder} onClick={onUploadFolder}>
+                        <Icon name="uploadFolder" fontSize="small" />
+                    </TooltipIconButton>
+                )}
                 {onUpload && (
                     <Button
                         ref={uploadRef}

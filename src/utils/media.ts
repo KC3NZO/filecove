@@ -1,5 +1,7 @@
-import { joinIsolated } from "./bidi";
+import { isolate, joinIsolated } from "./bidi";
 import { acceptsFile, uploadPatterns } from "./files";
+import { freeName } from "./names";
+import { allows } from "./permissions";
 
 import type {
     AssetHold,
@@ -9,12 +11,16 @@ import type {
     FileAdapter,
     FileEntry,
     FileUploadItem,
+    FolderMaker,
     FolderRef,
+    FolderSource,
+    FolderUpload,
     GroupPicks,
     IconName,
     Locale,
     MediaActionContext,
     MediaActionGroup,
+    MediaGroupForm,
     MediaKind,
     MediaLayout,
     MediaPickForm,
@@ -82,16 +88,76 @@ export const groupRule = (section: MediaSection, parent: FileEntry | null) =>
     typeof section.createGroups === "function" ? section.createGroups(parent) : section.createGroups;
 
 /**
+ * The form a group made at a level of a library is asked by: the library's own, where its adapter takes
+ * what it holds (`createGroup`), or else none, a name alone going to `createFolder`.
+ */
+export const newGroupFormOf = (section: MediaSection, adapter: FileAdapter, parent: FileEntry | null) =>
+    section.groupForm && adapter.createGroup ? section.groupForm({ group: null, parent }) : null;
+
+/**
+ * How folders uploaded into a level of a library make its groups, by the rules New group goes by: where
+ * the library says a group can be (`createGroups`), by its group form's `fromFolder` through the
+ * adapter's `createGroup` where a form makes them, or else named as the folder through `createFolder`.
+ * A folder where neither can fails, with what's in it, saying no group can be made in the group it goes
+ * in (`refused`, handed its name, or the library's label at its root, isolated). The folder uploaded
+ * goes in the level open, which the queue gives as `parent`, as it does the group just made of the
+ * folder around each one inside it.
+ */
+export const groupMaker =
+    (section: MediaSection, adapter: FileAdapter, refused: (place: string) => string): FolderMaker =>
+    async (parentId, name, parent, options) => {
+        const holder = parent ?? null;
+        const refusal = () => new Error(refused(isolate(holder?.name ?? section.label)));
+
+        if (section.readOnly || !groupRule(section, holder)) {
+            throw refusal();
+        }
+
+        const form = newGroupFormOf(section, adapter, holder);
+
+        if (form) {
+            const values = form.fromFolder?.({ name });
+
+            if (!values || !adapter.createGroup) {
+                throw refusal();
+            }
+
+            return adapter.createGroup(parentId, values, options);
+        }
+
+        if (!adapter.createFolder) {
+            throw refusal();
+        }
+
+        return adapter.createFolder(parentId, name, options);
+    };
+
+/**
+ * How folders given to a level of a library go, where they can be made its groups: what the level lists
+ * there (`listed`, its whole listing), the form a group made there is asked by, and how a folder kept
+ * beside an asset of its name is named.
+ */
+export interface FolderGroups {
+    listed: readonly FileEntry[];
+    form: MediaGroupForm | null;
+    keptBothName: (name: string, number: number) => string;
+}
+
+/**
  * Sorts what was picked, dropped or pasted into a level of a library before anything is sent: files of
- * types it doesn't take (`acceptUploads`), folders, as what a group is, and so what one given would make,
- * is the backend's, and names its backend's own rules refuse (`checkName`, asked with that level as the
- * folder) are left out.
+ * types it doesn't take (`acceptUploads`), and names its backend's own rules refuse (`checkName`, asked
+ * with that level as the folder) are left out. Folders are made groups where `groups` says they can be,
+ * merged into a group of their name there that can be written to, else made under that name, or a free
+ * one beside anything else of it (`freeName`), a library holding no two of a name it can tell apart;
+ * those the level's group form won't make (`fromFolder` answering `null`, or missing) are left out, as
+ * all are without `groups`, what a group is, and so what one given would make, being the library's.
  */
 export const checkMediaUpload = (
     section: MediaSection,
     adapter: FileAdapter,
     { files, folders }: DroppedFiles,
     parentId: string,
+    groups?: FolderGroups,
 ): MediaUploadCheck => {
     const patterns = uploadPatterns(section);
     const misnamed: RefusedName[] = [];
@@ -108,8 +174,41 @@ export const checkMediaUpload = (
 
         return !reason;
     });
+    const refused = files.filter((file) => !acceptsFile(patterns, file));
 
-    return { files: sent, refused: files.filter((file) => !acceptsFile(patterns, file)), folders, misnamed };
+    if (!groups) {
+        return { files: sent, refused, folders, groups: [], misnamed };
+    }
+
+    const leftOut: FolderSource[] = [];
+    const made: FolderUpload[] = [];
+    const byName = new Map(groups.listed.map((entry) => [entry.name, entry]));
+    const taken = new Set([...byName.keys(), ...files.map((file) => file.name), ...folders.map(({ name }) => name)]);
+
+    folders.forEach((source) => {
+        const there = byName.get(source.name);
+
+        if (there?.kind === "folder" && allows("write", there.permissions)) {
+            made.push({ source, name: source.name, mergeInto: there.id, merged: there });
+
+            return;
+        }
+
+        const reason = adapter.checkName?.(source.name, { kind: "folder", parentId });
+
+        if (reason) {
+            misnamed.push({ name: source.name, reason });
+        } else if (groups.form && !groups.form.fromFolder?.({ name: source.name })) {
+            leftOut.push(source);
+        } else {
+            const name = there ? freeName(source.name, taken, groups) : source.name;
+
+            taken.add(name);
+            made.push({ source, name });
+        }
+    });
+
+    return { files: sent, refused, folders: leftOut, groups: made, misnamed };
 };
 
 /**
@@ -120,16 +219,17 @@ export const checkMediaUpload = (
 export const checkReplacement = (section: MediaSection, file: File): MediaUploadCheck => {
     const taken = acceptsFile(uploadPatterns(section), file);
 
-    return { files: taken ? [file] : [], refused: taken ? [] : [file], folders: [], misnamed: [] };
+    return { files: taken ? [file] : [], refused: taken ? [] : [file], folders: [], groups: [], misnamed: [] };
 };
 
 /**
- * The assets an adapter's files are being put in place of (`FileAdapter.replace`), by their ids, with
- * the line and the bar their tiles and views show, as the backend's work on an asset usable meanwhile
- * shows, since the asset stays as it was until the new file is in: waiting or being sent, with how
- * far along once the adapter says.
+ * What uploads are doing to what an adapter's libraries list, by id, with the line and the bar their
+ * tiles and views show, as the backend's work on an asset usable meanwhile shows: the assets whose files
+ * are being put in place of (`FileAdapter.replace`), which stay as they were until the new file is in,
+ * waiting or being sent, with how far along once the adapter says; and the groups folders uploaded made
+ * or went into, being filled, with how many of their files are in.
  */
-export const replacementsOf = (
+export const uploadWorksOf = (
     items: readonly UploadItem[],
     adapter: FileAdapter,
     { text, formatPercent }: Pick<Locale, "text" | "formatPercent">,
@@ -137,12 +237,20 @@ export const replacementsOf = (
     const working = new Map<string, AssetHold>();
 
     items.forEach((item) => {
-        if (
-            item.kind === "file" &&
-            item.replaces &&
-            item.adapter === adapter &&
-            (item.status === "queued" || item.status === "uploading")
-        ) {
+        const active = item.adapter === adapter && (item.status === "queued" || item.status === "uploading");
+
+        if (active && item.kind === "folder" && item.entryId !== undefined) {
+            working.set(item.entryId, {
+                status: "processing",
+                progress: item.progress,
+                text:
+                    item.files === undefined
+                        ? text.mediaUploading
+                        : joinIsolated([text.mediaUploading, text.uploadFolderProgress(item.done, item.files)]),
+            });
+        }
+
+        if (active && item.kind === "file" && item.replaces) {
             const { progress } = item;
 
             working.set(item.replaces.id, {
