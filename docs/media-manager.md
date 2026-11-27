@@ -235,7 +235,7 @@ interface MediaForm<P> {
 | Form | Where | Handed |
 |---|---|---|
 | `pickForm(asset, section)` | `MediaManager` / `MediaPicker`, or a library's `pickForm(asset)` | what's asked of each pick for this use of it: a caption, a link text |
-| `uploadForm(files)` | a library | what the backend should make of the files: optimize, convert, stream as HLS |
+| `uploadForm(files, replacing?)` | a library | what the backend should make of the files: optimize, convert, stream as HLS; `replacing` is the asset whose file is being replaced, when it is |
 | `processForm(asset)` | a library | what to make of an asset again |
 | `groupForm({ group, parent })` | a library | a group's own fields |
 | `filterForm(group)` | a library | what the search is narrowed by (see [Searching and filtering](#searching-and-filtering)) |
@@ -318,6 +318,24 @@ upload: async (file, folderId, options) => {
 - **`trail`** is the groups holding it, outermost first, when it isn't in the group the file was uploaded into. Give them from the library's root down, leaving the root out, as a search's trails are, or from higher up, such as the top of your backend: the media manager reads them from below the library's root, wherever that is among them. Give whole entries where a library's `groupHeader` or `groupForm` reads more of a group. Without `trail`, it's taken to be in the group uploaded into.
 - A `trail` without `existing` says the backend put a new file in another group than the one it was uploaded into, which the media manager says too ("“front.jpg” was uploaded to Contactors").
 - An asset in another library, below another root, can't be shown from this one: store the file again there, or reject with an `Error` saying where it is, which the panel shows.
+
+### Replacing an asset's file
+
+A photo used by twenty products turns out to be the wrong angle: replacing its file once changes it for all twenty, as the asset, its id and its properties stay. Give the adapter `replace`, and the asset view gets a Replace file button:
+
+```ts
+replace: async (entry, file, { signal, onProgress, values }) => {
+    const body = await send(`/media/${entry.id}/file`, file, { signal, onProgress, values }); // your own request
+
+    return toEntry(body.asset); // as it is now, with `processing` while it's made into what it's delivered as
+},
+```
+
+- The file picked goes through the library's `acceptUploads`, and its `uploadForm` is asked of it, told which asset it replaces (`uploadForm(files, replacing)`), so it can ask something else of a replacement, or `null` to send it at once. What the form holds goes to `replace` as `values`.
+- It runs in the upload panel as an upload does, named by the asset, with its progress, cancel and Try again; the asset's tile and view say "Replacing the file" with a bar meanwhile, and it stays as it was until the new file is in. Picking another file for the same asset while one is still going cancels the first.
+- Once it's in, the library is listed again, so list the asset with `processing` while what's made of the new file is made, and it's followed as an upload is. Its picture, its view and the picks of it follow the new file.
+- Keep the asset's id, or what's kept of it by id (the picks, the view) is lost. Whether it keeps its name or takes the new file's is your backend's call. Reject with an `Error`, such as "This photo is used in an order and can't be changed", to show the message in the panel's row.
+- `MediaPicker` has no asset view, so it doesn't offer it.
 
 ## Processing
 

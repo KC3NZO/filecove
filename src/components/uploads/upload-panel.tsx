@@ -185,20 +185,27 @@ const describeFile = (
     placeOf: UploadPanelProps["placeOf"],
 ) => {
     const { file, folder, status, progress, error } = item;
+    // A file put in an asset's place says what it's replaced with, where an upload says where it goes,
+    // as the row is named by the asset.
+    const where = item.replaces ? text.uploadReplacingWith(isolate(file.name)) : folder.name;
 
     switch (status) {
         case "queued":
-            return joinIsolated([text.uploadQueued, folder.name]);
+            return joinIsolated([text.uploadQueued, where]);
         case "uploading": {
             if (progress === undefined) {
-                return joinIsolated([text.uploadUploading, folder.name]);
+                return joinIsolated([text.uploadUploading, where]);
             }
 
             const sent = formatSize(Math.round(file.size * progress));
 
-            return joinIsolated([text.uploadProgress(isolate(sent), isolate(formatSize(file.size))), folder.name]);
+            return joinIsolated([text.uploadProgress(isolate(sent), isolate(formatSize(file.size))), where]);
         }
         case "done": {
+            if (item.replaces) {
+                return joinIsolated([formatSize(file.size), text.uploadReplacedWith(isolate(file.name))]);
+            }
+
             // Where it is, which the adapter may say isn't where it went, as for what it already had.
             const place = item.trail ? (placeOf?.(item) ?? item.trail.at(-1)?.name) : folder.name;
             const done = item.existing ? text.uploadAlreadyThere : formatSize(file.size);
@@ -206,7 +213,7 @@ const describeFile = (
             return joinIsolated(place === undefined ? [done] : [done, place]);
         }
         case "cancelled":
-            return joinIsolated([text.uploadCancelled, folder.name]);
+            return joinIsolated([text.uploadCancelled, where]);
         case "failed":
             return error === undefined ? text.uploadFailed : isolate(error);
     }
@@ -214,7 +221,8 @@ const describeFile = (
 
 const UploadRow = ({ item, onCancel, onRetry, onShow, placeOf }: UploadRowProps) => {
     const { id, status, progress } = item;
-    const name = item.kind === "file" ? item.file.name : item.name;
+    // A file put in an asset's place is named by the asset, as that's what changes.
+    const name = item.kind === "folder" ? item.name : (item.replaces?.name ?? item.file.name);
     const failures = item.kind === "folder" ? item.failures : [];
     const locale = useLocale();
     const { text } = locale;

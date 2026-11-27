@@ -100,6 +100,11 @@ export interface MediaFormParams<V = Record<string, unknown>> {
 export interface MediaUploadFormParams<V = Record<string, unknown>> extends MediaFormParams<V> {
     /** The files about to be uploaded. */
     files: readonly File[];
+    /**
+     * The asset whose file the one in `files` is about to take the place of, from its view's Replace
+     * file (`FileAdapter.replace`); undefined for an upload.
+     */
+    replacing?: FileEntry;
     /** Whether its `validate` is being answered, while nothing in it should change. */
     sending: boolean;
 }
@@ -441,10 +446,12 @@ export interface MediaSection
      * into WebP or AVIF. Handed the files, it returns the form for them, or `null` when there's
      * nothing to ask, as of pictures already in WebP, and they're sent at once. Shown once a batch,
      * picked, dropped or pasted, in the library's place. What it holds goes to the adapter's `upload`
-     * with every file sent together (`UploadOptions.values`), which decides what it means.
+     * with every file sent together (`UploadOptions.values`), which decides what it means. Asked too of
+     * a new file put in an asset's place from its view (`FileAdapter.replace`), handed that asset as
+     * `replacing`, so it can ask otherwise of it, or `null` to send it at once.
      */
     // `any`, so a form of values of the app's own shape fits, as a library doesn't know their shape.
-    uploadForm?(files: readonly File[]): MediaUploadForm<any> | null;
+    uploadForm?(files: readonly File[], replacing?: FileEntry): MediaUploadForm<any> | null;
     /**
      * What can be asked of an asset already uploaded, from its view: anything its backend can make
      * of it or make again, such as a video's HLS, a picture's responsive sizes or a piece of audio's

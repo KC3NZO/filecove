@@ -132,6 +132,7 @@ export type {
     PropertyValue,
     PropertyValues,
     RefreshOptions,
+    ReplaceOptions,
     RestoreOptions,
     SearchMatch,
     SearchOptions,

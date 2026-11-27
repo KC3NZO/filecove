@@ -64,6 +64,8 @@ interface MediaAssetProps {
     onEdit: (() => void) | undefined;
     /** Opens where it can be moved to, while it can be. */
     onMove: (() => void) | undefined;
+    /** Opens the file picker for a file to take its place, while its file can be replaced. */
+    onReplace: (() => void) | undefined;
     /** Whether any of those is shown over it: it's hidden, but stays as it was, and takes the focus back. */
     covered: boolean;
     /** Whether it can be deleted, which shows the Delete button. */
@@ -311,9 +313,9 @@ const Stage = ({
 /**
  * One asset in the library's place: shown by the app's previewers, or its picture, with the
  * properties its adapter hands over, editable where the library is, a way back to the library, to
- * the assets before and after it, and, while the app takes a choice, a toggle selecting it. A group
- * opens here for its fields, to be edited, moved or deleted, with what the app's previewers show of it and nothing
- * else of an asset's.
+ * the assets before and after it, a new file put in its place where its adapter can, and, while the
+ * app takes a choice, a toggle selecting it. A group opens here for its fields, to be edited, moved or
+ * deleted, with what the app's previewers show of it and nothing else of an asset's.
  */
 const MediaAsset = ({
     entry,
@@ -334,6 +336,7 @@ const MediaAsset = ({
     onProcess,
     onEdit,
     onMove,
+    onReplace,
     covered,
     deletable,
     onDeleted,
@@ -393,7 +396,7 @@ const MediaAsset = ({
 
     // The button going with the focus on it, as the backend takes the work on and there's nothing more
     // to ask, the view takes the focus, so Escape still goes back.
-    const offered = !!onProcess || !!onEdit || !!onMove;
+    const offered = !!onProcess || !!onEdit || !!onMove || !!onReplace;
 
     useEffect(() => {
         if (!offered && !covered && focusLost()) {
@@ -454,6 +457,17 @@ const MediaAsset = ({
                         }}
                     >
                         <Icon name="move" fontSize="small" />
+                    </TooltipIconButton>
+                )}
+                {onReplace && (
+                    <TooltipIconButton
+                        label={text.mediaReplaceFile}
+                        onClick={(event) => {
+                            openerRef.current = event.currentTarget;
+                            onReplace();
+                        }}
+                    >
+                        <Icon name="upload" fontSize="small" />
                     </TooltipIconButton>
                 )}
                 {deletable && (
