@@ -1031,6 +1031,29 @@ export interface MediaManagerLocaleText
      * uploaded into; `name` and `place` as for `mediaUploadExisting`.
      */
     mediaUploadElsewhere: (name: string, place: string) => string;
+    /** The header's button, beside Upload, picking a folder to make a group of, where the level takes folders. */
+    mediaUploadFolder: string;
+    /** The upload step's list of the folders about to be made groups of, for screen readers. */
+    mediaUploadFolders: string;
+    /** The upload step's note while it has folders: what's made of them. */
+    mediaUploadFoldersNote: string;
+    /**
+     * A folder on the upload step, once read: how many files it holds all the way down, and how many
+     * folders inside it, all the way down, each to be a group inside the one it makes.
+     */
+    mediaUploadFolderHolds: (files: number, groups: number) => string;
+    /** A folder on the upload step going into the group of its name already at that level. */
+    mediaUploadFolderMerged: string;
+    /** A folder on the upload step holding files, none of which the library takes, so it's left out. */
+    mediaUploadFolderNothing: string;
+    /** A folder on the upload step the browser couldn't read, so it's left out. */
+    mediaUploadFolderUnread: string;
+    /**
+     * Why a folder uploaded wasn't made a group, listed under its upload's row: the library makes no
+     * group in that place, or its group form won't make one of it there; `place` is the group it would
+     * have gone in, or the library's label, isolated.
+     */
+    mediaGroupRefusedIn: (place: string) => string;
     /**
      * An asset its backend is still processing, on its tile, where the backend says nothing of what
      * it's doing; its `label` stands in its place, and a percent follows either after " · ".

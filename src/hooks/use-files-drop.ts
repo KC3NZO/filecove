@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { ClipboardEvent, DragEvent } from "react";
 
-import { carriesFiles, filesIn, mayAccept } from "../utils/files";
+import { carriesFiles, filesIn, mayAccept, picksFolders } from "../utils/files";
 
 import type { DroppedFiles } from "../types";
 
@@ -56,3 +56,13 @@ export const useFilesDrop = (
 
     return { dropping: dropping && takes, offerDrop, leaveDrop, takeDrop, pasteFiles };
 };
+
+// Whether the browser picks folders never changes while the page is open.
+const unchanging = () => () => {};
+
+/**
+ * Whether the browser's file picker can pick a folder, for the header's "Upload a folder": false while
+ * rendered on a server, and in the render hydrating it, so the button comes in after it, as the page
+ * can't be asked before.
+ */
+export const usePicksFolders = () => useSyncExternalStore(unchanging, picksFolders, () => false);

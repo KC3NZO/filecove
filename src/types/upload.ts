@@ -1,6 +1,6 @@
 // Internal to the package, not exported from the package entry.
 
-import type { ConflictPolicy, FileAdapter, FileEntry } from "./adapter";
+import type { ConflictPolicy, FileAdapter, FileEntry, OperationOptions } from "./adapter";
 import type { FolderRef } from "./section";
 
 /**
@@ -86,6 +86,11 @@ export interface FolderUploadItem extends UploadBase {
     /** The first things in it that failed, in the order they did, and how many more did. */
     failures: UploadFailure[];
     moreFailures: number;
+    /**
+     * The folder it made in `folder`, or merged into there, once known, as `createFolder` (or the
+     * host's `makeFolder`) resolved with it, or as the host or a listing gave it.
+     */
+    entry?: FileEntry;
 }
 
 export type UploadItem = FileUploadItem | FolderUploadItem;
@@ -119,6 +124,33 @@ export interface FolderUpload {
     name: string;
     /** The id of a folder of that name already there, to upload into instead, merging the two. */
     mergeInto?: string;
+    /** That folder's entry, when the host has it, handed to `makeFolder` for the folders made in it. */
+    merged?: FileEntry;
+}
+
+/**
+ * Makes a folder of a folder upload in place of the adapter's `createFolder`, as a media library
+ * makes its groups by its own rules: in `parentId`, named `name`, `parent` being that folder's entry,
+ * when it's known, and resolving with the folder made. Rejecting fails that folder, with everything in
+ * it, its error's message listed under the upload's row.
+ */
+export type FolderMaker = (
+    parentId: string,
+    name: string,
+    parent: FileEntry | undefined,
+    options: OperationOptions,
+) => Promise<FileEntry>;
+
+/** How folders are uploaded, besides where to and how names clash (`UploadQueue.addFolders`). */
+export interface FolderUploadOptions {
+    /** Files left out as the folders are read, such as those of types the section doesn't take. */
+    accepts?: (file: File) => boolean;
+    /** What a media library's upload form held, handed to the adapter's `upload` with every file. */
+    values?: Readonly<Record<string, unknown>>;
+    /** Makes each folder in place of the adapter's `createFolder`. */
+    makeFolder?: FolderMaker;
+    /** The entry of the folder they go into, when the host has it, `makeFolder`'s `parent` for the folders made there. */
+    folderEntry?: FileEntry;
 }
 
 /** A name the backend's own rules refuse (the adapter's `checkName`), with its message. */
@@ -135,8 +167,16 @@ export interface MediaUploadCheck {
     files: File[];
     /** Files of types the library doesn't take (`acceptUploads`). */
     refused: File[];
-    /** Folders, which a library, listed flat, doesn't take. */
+    /**
+     * Folders left out, as no group can be made of them at the level they were given to: the library
+     * makes no groups there, or its group form refuses them (`MediaGroupForm.fromFolder`).
+     */
     folders: FolderSource[];
+    /**
+     * Folders to make groups of, each with everything in it, under the name it's made by, or merged
+     * into the group of its name there.
+     */
+    groups: FolderUpload[];
     misnamed: RefusedName[];
 }
 

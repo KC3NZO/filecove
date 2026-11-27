@@ -12,10 +12,11 @@ import { fmClasses } from "../../styles/classes";
 import { cx } from "../../utils/cx";
 import styles from "./upload-tile.module.css";
 
-import type { FileUploadItem, MediaKind, MediaLayout } from "../../types";
+import type { MediaKind, MediaLayout, UploadItem } from "../../types";
 
 interface UploadTileProps {
-    item: FileUploadItem;
+    /** A file being uploaded, or a folder being made a group, until the group is listed. */
+    item: UploadItem;
     /** The library's kind, whose tiles' shape it takes. */
     kind: MediaKind;
     /** How the library shows its assets: as tiles, or as rows. */
@@ -30,18 +31,21 @@ const FRAME_STYLES = Object.fromEntries(
 /**
  * A file being uploaded into the open library, shown before its assets as they are, as a tile of the
  * library's shape or a row: the picture itself when it's one, else its icon, faded, with how far
- * it's got. It's no asset yet, so it can't be selected or opened; the upload panel cancels it.
+ * it's got; or a folder being made a group, by a folder's icon, until the group is listed. It's no
+ * asset yet, so it can't be selected or opened; the upload panel cancels it.
  */
 const UploadTile = ({ item, kind, layout }: UploadTileProps) => {
     const { text, formatPercent } = useLocale();
-    const { file, status, progress } = item;
+    const { status, progress } = item;
+    const file = item.kind === "file" ? item.file : undefined;
+    const name = item.kind === "file" ? item.file.name : item.name;
     const row = layout === "list";
-    const picture = kind === "image" && file.type.startsWith("image/");
+    const picture = !!file && kind === "image" && file.type.startsWith("image/");
     const [url, setUrl] = useState<string>();
 
     // The picture from the file's own bytes, while it's sent, revoked as the tile goes.
     useEffect(() => {
-        if (!picture) {
+        if (!picture || !file) {
             return undefined;
         }
 
@@ -57,15 +61,21 @@ const UploadTile = ({ item, kind, layout }: UploadTileProps) => {
             ? text.uploadQueued
             : status === "done"
               ? text.uploadDone
-              : progress !== undefined
-                ? formatPercent(progress)
-                : text.uploadUploading;
+              : item.kind === "folder"
+                ? item.files === undefined
+                    ? text.uploadPreparing
+                    : text.uploadFolderProgress(item.done, item.files)
+                : progress !== undefined
+                  ? formatPercent(progress)
+                  : text.uploadUploading;
+    const icon = (size: string) =>
+        file ? <FileTypeIcon fileName={file.name} size={size} /> : <Icon name="folder" className={styles.groupIcon} />;
 
     const bar = status !== "queued" && (
         <LinearProgress
             variant={status === "done" || progress !== undefined ? "determinate" : "indeterminate"}
             value={status === "done" ? 100 : (progress ?? 0) * 100}
-            aria-label={text.mediaUploadingFile(isolate(file.name))}
+            aria-label={text.mediaUploadingFile(isolate(name))}
             className={row ? styles.rowBar : styles.frameBar}
         />
     );
@@ -76,15 +86,15 @@ const UploadTile = ({ item, kind, layout }: UploadTileProps) => {
                 <div className={styles.cover}>
                     {url ? (
                         <img src={url} alt="" draggable={false} onError={() => setUrl(undefined)} />
-                    ) : kind === "audio" ? (
+                    ) : kind === "audio" && file ? (
                         <Icon name="music" />
                     ) : (
-                        <FileTypeIcon fileName={file.name} size="60%" />
+                        icon("60%")
                     )}
                 </div>
                 <div className={styles.rowText}>
                     <Text variant="body2" noWrap className={styles.name}>
-                        {file.name}
+                        {name}
                     </Text>
                     {bar}
                 </div>
@@ -101,13 +111,13 @@ const UploadTile = ({ item, kind, layout }: UploadTileProps) => {
                 {url ? (
                     <img src={url} alt="" draggable={false} onError={() => setUrl(undefined)} />
                 ) : (
-                    <FileTypeIcon fileName={file.name} size={kind === "video" ? "30%" : "42%"} />
+                    icon(kind === "video" ? "30%" : "42%")
                 )}
                 {bar}
             </div>
             <div className={styles.text}>
                 <Text variant="body2" noWrap className={styles.name}>
-                    {file.name}
+                    {name}
                 </Text>
                 <Text variant="caption" noWrap className={styles.status}>
                     <bdi>{statusText}</bdi>

@@ -171,6 +171,14 @@ export interface MediaManagerApi<V = Record<string, unknown>> {
      */
     upload: (files?: readonly File[]) => boolean;
     /**
+     * Opens the browser's folder picker, as the header's "Upload a folder" does, the folder picked made
+     * a group of the level open with everything in it, as one dropped is, after the upload step. Only
+     * from a click or a key press, as `upload`'s picker. Returns false when the level open takes no
+     * folders (its library makes no groups there, or can't make one of a folder) or the browser can't
+     * pick one.
+     */
+    uploadFolder: () => boolean;
+    /**
      * Lists libraries and groups again wherever the media manager has them, e.g. after the backend
      * changed them some other way: those with these ids, and every one listing one of them, or every one
      * it has listed when `folderIds` is omitted, with what's shown in a library's place and a search,

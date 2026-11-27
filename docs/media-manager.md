@@ -85,7 +85,7 @@ A click goes into a group; the header shows the path walked, any part of which g
 
 - **`renderGroup`** draws a group's tile, as `renderAsset` does an asset's.
 - **`groupHeader(group, section)`** draws what you like above an open group's contents: its cover, its description, a trailer.
-- **`createGroups`** (`true`, or a function of the parent group) shows New group, made with the adapter's `createFolder` from a name, or from **`groupForm`** with the adapter's `createGroup`. `groupForm` with `updateGroup` gives a group's details an Edit.
+- **`createGroups`** (`true`, or a function of the parent group) shows New group, made with the adapter's `createFolder` from a name, or from **`groupForm`** with the adapter's `createGroup`. `groupForm` with `updateGroup` gives a group's details an Edit. Folders uploaded are made groups by the same rules (see "Folders as groups").
 - **`selectGroups`** lets groups be picked as assets are, a whole album; `onChoose` hands the group back for your backend to expand.
 
 ## Searching and filtering
@@ -299,6 +299,25 @@ A field finds its own with ``errorKey: ({ index }) => `media.${index}.caption` `
 
 A library takes uploads while its adapter has `upload` and it isn't `readOnly`: the header's Upload, a drop, or a paste. Each file goes through `upload` with what its `uploadForm` held as `values`. While the app takes a pick, what arrives is selected, as WordPress's and Shopify's pickers do.
 
+### Folders as groups
+
+Where `createGroups` allows a group, a folder dropped, pasted or picked with the header's "Upload a folder" (or `apiRef.uploadFolder()`) becomes a group with its files in it, and the folders inside it groups inside that one, all the way down: a manufacturer's 300 photos sorted into folders by product series land sorted. The upload step shows first, reading the folders and saying how many files and groups each makes, and the library's `uploadForm` is asked once, of every file they hold. Files of types the library doesn't take are left out, and so is a folder left with nothing.
+
+- **The groups are made the way New group makes them.** Without a `groupForm`, through the adapter's `createFolder`, named as the folder. With one, a folder brings only its name, so the form says what a group made of it holds, through **`fromFolder`**, which goes to `createGroup`; without `fromFolder`, folders aren't taken there.
+
+  ```tsx
+  groupForm: ({ group, parent }) => ({
+      // ...the form as New group and Edit show it
+      // A folder makes a collection at the root, an album in a collection.
+      fromFolder: ({ name }) => ({ name, type: parent ? "Album" : "Collection" }),
+  }),
+  ```
+
+  The form is asked for the place each group goes, so `parent` is the group it goes in, one just made of the folder around it included. Return `null` to refuse a folder there.
+- **`createGroups` is asked at every depth**, with the group each folder would go in, so a library whose albums hold no groups refuses a folder inside an album folder: that folder fails, with what's in it, and the upload panel lists it under the folder's row. The rest go on.
+- **A folder whose name a group there already has goes into it**, its files kept beside any of the same name, as uploads always are, so dropping the same folder again with more photos adds them. A folder named as an asset there is made under a free name ("Contactors (2)").
+- The group shows as soon as it's made, its tile saying how many of its files are in; the panel's Show goes into it. While the app takes a pick, nothing of a folder is selected, its files being in the group.
+
 ### A file the backend already has
 
 A backend that finds uploads by their checksum, and hands back the asset it already has rather than storing a second copy, says so by resolving `upload` with an `UploadResult` in place of the entry:
@@ -393,7 +412,7 @@ As the file manager's, each can be controlled:
 | Each library's layout | `layout`, `defaultLayout`, `onLayoutChange` |
 | What's selected | `value`, `defaultValue`, `onChange` |
 
-`apiRef` takes a `MediaManagerApi`: `navigate`, `view`, `closeView`, `search`, `closeSearch`, `select`, `choose`, `upload`, `refresh`, `focus`. `relistAfter` and `limits` work as the file manager's do.
+`apiRef` takes a `MediaManagerApi`: `navigate`, `view`, `closeView`, `search`, `closeSearch`, `select`, `choose`, `upload`, `uploadFolder`, `refresh`, `focus`. `relistAfter` and `limits` work as the file manager's do.
 
 ## `MediaPicker`
 
@@ -417,7 +436,7 @@ import { MediaPicker } from "filecove";
 </Dialog>;
 ```
 
-It takes `multiple`, `maxChoices`, `canSelect`, `selectGroups`, `filtersVariant`, `pickForm` (which adds the selected column), `value`, `defaultValue` (as `{ asset, values? }`), `onChange`, `slots`, `slotProps`, `relistAfter`, `limits`, `localeText` and `locale`. `allowUpload` lets the user upload into it; uploads still running are cancelled when it closes. `allowCreateGroups` adds New group, for uploads that want a group of their own: it's offered where the library's `createGroups` allows one, asks the library's `groupForm` (or only a name, through `createFolder`), and goes into the group once it's made, so the next upload lands there. There's no Move in the picker, so make the group first, then upload into it.
+It takes `multiple`, `maxChoices`, `canSelect`, `selectGroups`, `filtersVariant`, `pickForm` (which adds the selected column), `value`, `defaultValue` (as `{ asset, values? }`), `onChange`, `slots`, `slotProps`, `relistAfter`, `limits`, `localeText` and `locale`. `allowUpload` lets the user upload into it; uploads still running are cancelled when it closes. `allowCreateGroups` adds New group, for uploads that want a group of their own: it's offered where the library's `createGroups` allows one, asks the library's `groupForm` (or only a name, through `createFolder`), and goes into the group once it's made, so the next upload lands there. There's no Move in the picker, so make the group first, then upload into it. With both, folders uploaded are made groups too, as in the media manager.
 
 ### `MediaPicture`
 

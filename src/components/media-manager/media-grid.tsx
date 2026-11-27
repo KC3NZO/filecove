@@ -24,7 +24,6 @@ import type {
     DropTarget,
     FileAdapter,
     FileEntry,
-    FileUploadItem,
     FolderRef,
     HeldPress,
     MediaAssetDraw,
@@ -34,6 +33,7 @@ import type {
     MediaPickerSlotProps,
     MediaPickerSlots,
     MediaSection,
+    UploadItem,
 } from "../../types";
 
 interface MediaGridProps {
@@ -41,8 +41,11 @@ interface MediaGridProps {
     entries: readonly FileEntry[];
     /** Where those from further down than the open level are, by their ids. */
     trails?: ReadonlyMap<string, readonly FolderRef[]>;
-    /** Files being uploaded into the library, shown before its assets until they're listed. */
-    uploads: readonly FileUploadItem[];
+    /**
+     * Files being uploaded into the library, shown before its assets until they're listed, and folders
+     * being made its groups, until the group is.
+     */
+    uploads: readonly UploadItem[];
     /** The library's kind, whose tiles' shape they take, and its icon. */
     kind: MediaKind;
     /** How they're shown: as tiles, or as rows. */

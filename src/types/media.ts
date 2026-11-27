@@ -284,6 +284,16 @@ export type MediaGroupForm<V = Record<string, unknown>> = MediaForm<MediaGroupFo
         params: { group: FileEntry; section: MediaSection; adapter: FileAdapter },
         options: { signal: AbortSignal },
     ): Promise<V>;
+    /**
+     * What a group made of a folder uploaded holds, as a folder brings nothing but its name, handed to
+     * the adapter's `createGroup` with nothing asked: `{ name: folder.name }` in the form's own shape,
+     * say, and anything else such a group needs, such as a type chosen by where it's made (the form
+     * being asked for that place, `parent` the group it goes in, or one just made of the folder around
+     * it). `null` refuses a group of that folder there: one given at the level open is left out, saying
+     * so, and one inside it fails, with everything in it. Without it, folders aren't taken where this
+     * form makes the groups, as the component can't fill it in.
+     */
+    fromFolder?(folder: { name: string }): V | null;
 };
 
 /**
@@ -428,7 +438,10 @@ export interface MediaSection
      * adapter's `createFolder`, the group's details opening next where it has any, for the rest of what
      * the app defines. Off by default, as an adapter's `createFolder` doesn't say this library holds
      * groups, and a `readOnly` library never makes them. Moving a group goes by it too, so it can't go
-     * where this says no; left out, moving asks nothing of it, and the backend has the say.
+     * where this says no; left out, moving asks nothing of it, and the backend has the say. So do
+     * folders uploaded, dropped, pasted or picked, where the library takes files: each is made a group
+     * with its files in it, and its folders groups inside it, asked of this with the group each goes
+     * in, a folder where it says no failing with what's in it.
      */
     createGroups?: boolean | ((parent: FileEntry | null) => boolean);
     /**
@@ -437,7 +450,8 @@ export interface MediaSection
      * app's: told which group and where, it returns the form, or `null` for none. Where there's one,
      * New group shows it (where `createGroups` says one can be made) and hands what it holds to the
      * adapter's `createGroup`, and a group's details have Edit, handing it to `updateGroup`. Without
-     * one, New group asks only a name, through `createFolder`, and there's no Edit.
+     * one, New group asks only a name, through `createFolder`, and there's no Edit, and so are groups
+     * made of folders uploaded; with one, those take what its `fromFolder` makes of each folder's name.
      */
     groupForm?: (target: MediaGroupTarget) => MediaGroupForm | null;
     /**

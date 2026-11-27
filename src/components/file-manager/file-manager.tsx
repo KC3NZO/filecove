@@ -3031,7 +3031,7 @@ const FileManager = ({
 
             closeUploadCheck();
             endHistory();
-            uploads.queue.addFolders(served, into, folders, conflict, accepts).forEach((id, index) => {
+            uploads.queue.addFolders(served, into, folders, conflict, { accepts }).forEach((id, index) => {
                 uploadPlaces.current.set(id, { location, name: folders[index].name });
             });
             queueFiles(files.filter((file) => !kept.includes(file)), conflict);

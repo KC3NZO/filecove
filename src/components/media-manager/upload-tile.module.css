@@ -102,3 +102,13 @@
         opacity: 0.55;
     }
 }
+
+/* A folder being made a group, by a folder's icon, as a group without a picture shows. */
+.groupIcon {
+    font-size: 3rem;
+    color: var(--_fm-text-secondary);
+
+    .cover > & {
+        font-size: 1.5rem;
+    }
+}
