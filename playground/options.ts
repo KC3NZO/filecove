@@ -118,8 +118,15 @@ export const oneGroup = params.has("oneGroup");
  */
 export const noOverlap = params.has("noOverlap");
 
-/** `?media&browse`: no `onChoose`, so the media manager is a library to look through, without Choose. */
+/**
+ * `?media&browse`: none of `onChoose`, `value` and `onChange`, so the media manager is a library to look
+ * through and manage, without Choose: several selected as in a file manager, moved, deleted and dragged
+ * together from the selection bar.
+ */
 export const browse = params.has("browse");
+
+/** `?media&browse&noDrag`: the media manager's `disableDrag`, so what's selected is only moved by Move to…. */
+export const noDrag = params.has("noDrag");
 
 /**
  * `?media&live`: no `onChoose`, so there's no Choose, and the app takes the picks as they change, as

@@ -44,6 +44,14 @@
         background-color: var(--_fm-hover);
         color: var(--_fm-text);
     }
+
+    /* Where what's dragged would go, as a group taking it is marked. */
+    &[data-drop-target="true"] {
+        outline: 2px solid var(--_fm-primary);
+        outline-offset: -2px;
+        background-color: var(--_fm-row-selected-hover);
+        color: var(--_fm-text);
+    }
 }
 
 .current {

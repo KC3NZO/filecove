@@ -53,7 +53,10 @@ interface BaseProps<V> extends RootAttributes {
     /**
      * Whether several assets can be selected and chosen at once, from any of the libraries, such as
      * pictures and videos for a product's carousel: what's selected stays as another library is
-     * shown, listed in the selected column, in an order set there. One at a time when omitted.
+     * shown, listed in the selected column, in an order set there. One at a time when omitted. While
+     * the media manager is only browsed, several are always selected as in a file manager (a click one
+     * alone, Ctrl or ⌘ adding, Shift a range, Ctrl+A all), at the level open, to move, delete or drag
+     * together from the selection bar at the library's foot, whatever this says.
      */
     multiple?: boolean;
     /**
@@ -97,9 +100,18 @@ interface BaseProps<V> extends RootAttributes {
      */
     selectGroups?: boolean;
     /**
-     * The app's own actions in the header, for what the component leaves to it, such as reordering a group
-     * or moving several at once through its API. Those with an icon show as buttons, two at most and from
-     * the width the list of libraries docks at, and the rest in a "More actions" menu. Each is told the
+     * Turns dragging off. While the media manager is only browsed (none of `value`, `defaultValue`,
+     * `onChange` and `onChoose` given), what's selected, or the asset or group grabbed, is dragged onto a
+     * group, or a step of the path above, to move it there, through the adapter's `move`, by mouse, or on a
+     * touch screen by a long-press and moving on; a drag resting on a group goes into it. With this, nothing
+     * is dragged, and Move to… in the selection bar is the way to move several, as Move in an asset's view is
+     * for one. A long-press still starts selecting on a touch screen. False when omitted.
+     */
+    disableDrag?: boolean;
+    /**
+     * The app's own actions in the header, for what the component leaves to it, such as reordering a
+     * group. Those with an icon show as buttons, two at most and from the width the list of libraries
+     * docks at, and the rest in a "More actions" menu. Each is told the
      * library, the group open, the asset shown, what's selected and whether it can be changed, and given
      * `refresh()` to list again what it changed. `visible` and `disabled` are asked as any of those change,
      * so keep them quick. None show while a step such as an upload's form is in the library's place.
@@ -349,6 +361,7 @@ const MediaManager = <V,>({
     maxChoices,
     canSelect,
     selectGroups = false,
+    disableDrag = false,
     actions,
     onChoose,
     pickForm,
@@ -429,6 +442,7 @@ const MediaManager = <V,>({
                             maxChoices={maxChoices}
                             canSelect={canSelect as MediaFrameProps["canSelect"]}
                             selectGroups={selectGroups}
+                            disableDrag={disableDrag}
                             actions={actions as MediaFrameProps["actions"]}
                             // The frame keeps the app's values by their keys, not knowing their shape.
                             onChoose={onChoose as ((choices: MediaChoice[]) => void) | undefined}

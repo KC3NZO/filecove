@@ -1,0 +1,20 @@
+/*
+ * The library's foot, set off from what it holds by a rule, as tall as the choose bar, its buttons the
+ * header's icon buttons, so it fits a phone's width as well as a wide window.
+ */
+.bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    min-height: 52px;
+    padding-inline: 8px;
+    border-top: 1px solid;
+    border-color: var(--_fm-divider);
+}
+
+.count {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+}

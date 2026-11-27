@@ -30,7 +30,7 @@ It needs React 19, and has no styling runtime: one stylesheet you import, themed
 | [State and the API](state-and-api.md) | controlled props, keeping the location in the URL, `apiRef` |
 | [Customizing](customizing.md) | theming, the two stylesheets, stable class names, slots, `slotProps`, icons |
 | [Text, languages and right to left](locale-and-rtl.md) | `localeText`, `locale`, `dir="rtl"` |
-| [Media manager](media-manager.md) | libraries, groups, picking, forms, processing, `MediaPicker` |
+| [Media manager](media-manager.md) | libraries, groups, picking, moving and deleting several, dragging, forms, processing, `MediaPicker` |
 
 ## Recipes
 

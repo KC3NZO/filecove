@@ -295,6 +295,18 @@ export interface TransferOptions extends OperationOptions {
     onEntryDone: (entry: FileEntry, made?: FileEntry) => void;
 }
 
+/** Passed to `delete`. */
+export interface DeleteOptions extends OperationOptions {
+    /**
+     * Reports an entry given that has been deleted, all of it, as soon as it has. Calling it is
+     * optional, and it's what tells, should the delete then be refused partway, one entry still in
+     * use, say, or cancelled, which entries went: they're gone at once, the media manager names those
+     * left, and the media manager and the file manager try only those again. Without it, a delete that
+     * failed is tried again for every entry, as nothing says which went.
+     */
+    onEntryDone: (entry: FileEntry) => void;
+}
+
 /** What `copy` and `move` may resolve with. An object, so fields can be added later without a breaking change. */
 export interface TransferResult {
     /**
@@ -627,10 +639,12 @@ export interface FileAdapter {
      * the user has already confirmed. It also empties the trash (`Section.trash`), with every entry
      * its root lists, and deletes an entry moved into a folder another adapter serves once it has
      * been copied there, one entry a call. Without it, the file manager has no way to delete, nor to
-     * move entries to another adapter, and the media manager's asset view has no Delete button, for an
-     * asset or a group. Reject with an `Error` to show its message to the user.
+     * move entries to another adapter, and the media manager has no Delete, for an asset, a group or
+     * several. Report each entry as it's deleted (`onEntryDone`), so one refused partway, as an asset
+     * still in use may be, says which went. Reject with an `Error` to show its message to the user,
+     * naming what was refused and why.
      */
-    delete?(entries: FileEntry[], options: OperationOptions): Promise<void>;
+    delete?(entries: FileEntry[], options: DeleteOptions): Promise<void>;
     /**
      * Moves entries to the backend's trash, folders with everything in them, from where `restore`
      * puts them back. The entries share a parent. It's done at once, without asking, as it can be

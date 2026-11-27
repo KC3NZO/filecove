@@ -1,4 +1,7 @@
-/* Under the view's header, across it, as what's said of the asset's processing is. */
+/*
+ * Under the view's header, across it, as what's said of the asset's processing is; or at the library's
+ * foot, in the selection bar's place, set off by a rule above it.
+ */
 .root {
     display: flex;
     flex-wrap: wrap;
@@ -9,6 +12,12 @@
     padding-block: 8px;
     border-bottom: 1px solid;
     border-color: var(--_fm-divider);
+
+    &[data-placement="bottom"] {
+        border-bottom: none;
+        border-top: 1px solid;
+        border-color: var(--_fm-divider);
+    }
 }
 
 .text {

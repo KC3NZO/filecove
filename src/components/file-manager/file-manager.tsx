@@ -93,11 +93,13 @@ import {
 import { DEFAULT_ZOOM, canZoom, sameZoom, zoomScale, zoomedBy } from "../../utils/zoom";
 import RootProviders from "../ui/root-providers";
 import DownloadPanel from "../downloads/download-panel";
+import DragPreview from "../drag/drag-preview";
 import TransferPanel from "../transfers/transfer-panel";
 import Backdrop from "../ui/backdrop";
 import UploadPanel from "../uploads/upload-panel";
 import Announcer from "./announcer";
 import FolderView from "./content/folder-view";
+import ItemIcon from "./content/item-icon";
 import NoSections from "./content/no-sections";
 import SearchResults from "./content/search-results";
 import TrashBar from "./content/trash-bar";
@@ -110,7 +112,6 @@ import RestoreDialog from "./dialogs/restore-dialog";
 import ShortcutsDialog from "./dialogs/shortcuts-dialog";
 import TransferDialog from "./dialogs/transfer-dialog";
 import UploadDialog from "./dialogs/upload-dialog";
-import DragPreview from "./drag-preview";
 import styles from "./file-manager.module.css";
 import HeaderBar from "./header-bar/header-bar";
 import PathBar from "./header-bar/path-bar";
@@ -4426,7 +4427,8 @@ const FileManager = ({
                             throw new UndoRefused();
                         }
 
-                        await served.delete([folder], { signal });
+                        // One empty folder, so nothing is left to try again should it fail.
+                        await served.delete([folder], { signal, onEntryDone: () => {} });
 
                         const { text, relist: listAgain, applyDeleted: deleted } = tools();
                         const message = text.undone("newFolder");
@@ -6181,6 +6183,7 @@ const FileManager = ({
                                             <DragPreview
                                                 ref={drag.previewRef}
                                                 entry={drag.preview.entry}
+                                                icon={<ItemIcon entry={drag.preview.entry} size={1.25} />}
                                                 count={drag.preview.count}
                                                 touch={drag.preview.touch}
                                                 effect={drag.effect}

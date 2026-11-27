@@ -1,5 +1,5 @@
 import { useContext } from "react";
-import type { CSSProperties, Ref } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
 
 import { DirectionContext } from "../../contexts/direction-context";
 import { useLocale } from "../../hooks/use-locale";
@@ -8,7 +8,6 @@ import theme from "../../styles/theme.module.css";
 import { cx } from "../../utils/cx";
 import Icon from "../icons/icon";
 import Text from "../ui/text";
-import ItemIcon from "./content/item-icon";
 import styles from "./drag-preview.module.css";
 
 import type { DropEffect, FileEntry } from "../../types";
@@ -17,6 +16,8 @@ interface DragPreviewProps {
     ref: Ref<HTMLDivElement>;
     /** The entry the drag started from. */
     entry: FileEntry;
+    /** Its icon or picture, 1.25rem square, as the component it's dragged in draws one. */
+    icon: ReactNode;
     /** How many entries are dragged, that one included. */
     count: number;
     /**
@@ -35,11 +36,11 @@ const TOUCH_STYLE: CSSProperties = { left: 0 };
 const layerStyle = (layer: number) => ({ "--layer": layer }) as CSSProperties;
 
 /**
- * The drag image: the grabbed entry's icon and name on a card, stacked on a card for each other
- * entry up to `MAX_LAYERS`, with a count of them all when others go along, and for a touch drag a
- * "+" where letting go would copy.
+ * The drag image, the file manager's and the media manager's: the grabbed entry's icon and name on a
+ * card, stacked on a card for each other entry up to `MAX_LAYERS`, with a count of them all when others
+ * go along, and for a touch drag a "+" where letting go would copy.
  */
-const DragPreview = ({ ref, entry, count, touch = false, effect = "move" }: DragPreviewProps) => {
+const DragPreview = ({ ref, entry, icon, count, touch = false, effect = "move" }: DragPreviewProps) => {
     const { formatNumber } = useLocale();
     const dir = useContext(DirectionContext);
     // Deepest first, so each card paints over the one below it.
@@ -60,7 +61,7 @@ const DragPreview = ({ ref, entry, count, touch = false, effect = "move" }: Drag
             <div className={styles.stack}>
                 {layers}
                 <div className={styles.pill}>
-                    <ItemIcon entry={entry} size={1.25} />
+                    {icon}
                     <Text variant="body2" noWrap className={styles.name}>
                         <bdi>{entry.name}</bdi>
                     </Text>

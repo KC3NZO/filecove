@@ -1063,6 +1063,43 @@ export const reverseLevel = (id: string) => {
     }
 };
 
+/** Every group of this site's that may point at an asset: those it started with, and those saved since. */
+const siteGroupIds = () =>
+    new Set([
+        ...Object.keys(GROUPS),
+        ...[...savedValues.keys()].filter((key) => key.startsWith("false:")).map((key) => key.slice("false:".length)),
+    ]);
+
+/** The asset a group of this site's points at as its cover or its teaser, by its id: the one saved since, or else the one it came with. */
+const pointedAt = (groupId: string, field: "cover" | "teaser") => {
+    const saved = savedValues.get(`false:${groupId}`);
+    const value = saved && field in saved ? saved[field] : GROUPS[groupId]?.[field];
+
+    return isEntry(value) ? value.id : typeof value === "string" ? value : undefined;
+};
+
+/**
+ * What uses an asset of this site's, or one inside a group of it, in words: a group pointing at it as its
+ * cover or its teaser, but for a group going with it. Stock photos are never pointed at.
+ */
+const usedBy = (entry: FileEntry) => {
+    const inside = (id: string) => id === entry.id || id.startsWith(`${entry.id}/`);
+
+    for (const groupId of siteGroupIds()) {
+        for (const field of ["cover", "teaser"] as const) {
+            const id = pointedAt(groupId, field);
+
+            if (id && inside(id) && !inside(groupId)) {
+                const name = storedNames.get(`false:${groupId}`) ?? groupId.slice(groupId.lastIndexOf("/") + 1);
+
+                return `${field} of “${name}”`;
+            }
+        }
+    }
+
+    return undefined;
+};
+
 const withMedia = (adapter: FileAdapter, readOnly = false): FileAdapter => {
     const backend = mediaBackend(adapter, readOnly);
     const keyOf = (entry: FileEntry) => `${readOnly}:${entry.id}`;
@@ -1197,12 +1234,23 @@ const withMedia = (adapter: FileAdapter, readOnly = false): FileAdapter => {
                 }
             );
         },
-        // What's kept of it goes too, and of all that's in a group, as a file uploaded or a group made
-        // later under its name gets its id.
+        // What it can, in one go, each reported gone, and what's kept of it with it, and of all that's in a
+        // group, as a file uploaded or a group made later under its name gets its id. An asset a group points
+        // at, as its cover or its teaser, or a group holding one, is refused, as a site's backend keeps what's
+        // in use, naming what uses it, the rest going all the same.
         delete: async (entries, options) => {
-            await backend.delete?.(entries.map(stored), options);
+            const refusals = entries.flatMap((entry) => {
+                const user = usedBy(entry);
 
-            entries.forEach((entry) => {
+                return user ? [{ entry, user }] : [];
+            });
+            const deletable = entries.filter((entry) => !refusals.some((refusal) => refusal.entry === entry));
+
+            if (deletable.length > 0) {
+                await backend.delete?.(deletable.map(stored), { signal: options.signal, onEntryDone: () => {} });
+            }
+
+            deletable.forEach((entry) => {
                 forgetBelow(savedValues, keyOf(entry));
                 forgetBelow(storedNames, keyOf(entry));
                 forgetBelow(coversChanged, keyOf(entry));
@@ -1212,7 +1260,18 @@ const withMedia = (adapter: FileAdapter, readOnly = false): FileAdapter => {
                 Object.keys(GROUPS)
                     .filter((id) => id === entry.id || id.startsWith(`${entry.id}/`))
                     .forEach((id) => delete GROUPS[id]);
+                options.onEntryDone(entry);
             });
+
+            if (refusals.length > 0) {
+                const [{ entry, user }] = refusals;
+
+                throw new Error(
+                    refusals.length === 1
+                        ? `“${entry.name}” is in use, as the ${user}.`
+                        : `${refusals.length} of them are in use, as covers or teasers of groups.`,
+                );
+            }
         },
         ...(backend.processing && {
             processing: (entries: FileEntry[], options: { signal: AbortSignal }) =>

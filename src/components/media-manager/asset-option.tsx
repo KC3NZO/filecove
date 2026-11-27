@@ -3,6 +3,7 @@ import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 
 import { AssetLookContext } from "../../contexts/asset-look-context";
 import { useThumbnail } from "../../hooks/use-thumbnail";
+import marks from "../../styles/entry.module.css";
 import { ROW_PICTURE, TILE_LAYOUTS } from "../../styles/media-layout";
 import Icon from "../icons/icon";
 import { HoldSlot } from "./asset-hold";
@@ -53,6 +54,17 @@ interface AssetOptionProps {
     limited: boolean;
     /** Whether it's a group that can be selected, which has a check of its own to do it by. */
     checkable: boolean;
+    /**
+     * Whether what's selected is for acting on in place, while the media manager is browsing, where one
+     * that can't be chosen now can still be selected, moved and deleted, so it's never disabled.
+     */
+    browsing: boolean;
+    /** Whether it can be dragged, to be dropped on a group or a step of the path. */
+    draggable: boolean;
+    /** Whether it's among what's being dragged, which fades. */
+    dragged: boolean;
+    /** Whether letting go of what's dragged now would drop it into this group. */
+    dropTarget: boolean;
     /** Whether it has the grid's Tab stop. */
     focused: boolean;
     /** What the app draws it with, the library's `renderAsset` or the media manager's. */
@@ -115,6 +127,10 @@ const AssetOption = memo(
         trail,
         limited,
         checkable,
+        browsing,
+        draggable,
+        dragged,
+        dropTarget,
         focused,
         draw,
         drawGroup,
@@ -166,8 +182,8 @@ const AssetOption = memo(
                 // A group that can't be selected says so by having none of this.
                 aria-selected={group && !checkable ? undefined : selected}
                 // One selected before it was held, as an upload still processed is, can be taken out. A
-                // group is still gone into, so it's never disabled.
-                aria-disabled={!group && ((hold && !selected) || limited) ? true : undefined}
+                // group is still gone into, so it's never disabled, nor is anything while browsing.
+                aria-disabled={!browsing && !group && ((hold && !selected) || limited) ? true : undefined}
                 aria-label={own ? entry.name : undefined}
                 aria-describedby={own ? contentId : undefined}
                 tabIndex={focused ? 0 : -1}
@@ -177,7 +193,10 @@ const AssetOption = memo(
                 data-layout={row ? "row" : "tile"}
                 data-held={!!hold && !group}
                 data-limited={limited}
-                className={cx(row ? styles.row : styles.tile, fmClasses.mediaOption, attributes?.className)}
+                data-dragged={dragged}
+                data-drop-target={dropTarget}
+                draggable={draggable || undefined}
+                className={cx(row ? styles.row : styles.tile, marks.drag, fmClasses.mediaOption, attributes?.className)}
                 style={{ ...attributes?.style, top, gridColumn: `${column + 1} / span 1` }}
                 onClick={chain(attributes?.onClick, (event) => onPress(index, event))}
                 onDoubleClick={chain(attributes?.onDoubleClick, () => onActivate(index))}

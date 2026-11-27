@@ -18,6 +18,8 @@ interface ChoiceMessagesProps {
 interface FormFailureProps {
     /** Why the backend refused what the form holds. */
     message: string;
+    /** What's to be said of it beside the backend's message, on a line of its own, such as what was left. */
+    detail?: string;
 }
 
 let warnedOfInnerComponent = false;
@@ -60,16 +62,22 @@ export const ChoiceMessages = ({ messages }: ChoiceMessagesProps) =>
     );
 
 /** Why an upload's or a process form was refused, over it, brought into view as the form may be scrolled. */
-export const FormFailure = ({ message }: FormFailureProps) => {
+export const FormFailure = ({ message, detail }: FormFailureProps) => {
     const ref = useRef<HTMLParagraphElement>(null);
 
     useEffect(() => {
         ref.current?.scrollIntoView({ block: "nearest" });
-    }, [message]);
+    }, [message, detail]);
 
     return (
         <Text ref={ref} role="alert" variant="body2" color="error">
             <bdi>{message}</bdi>
+            {detail && (
+                <>
+                    <br />
+                    {detail}
+                </>
+            )}
         </Text>
     );
 };

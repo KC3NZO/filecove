@@ -116,7 +116,7 @@ export const fmClasses = {
     marquee: "fm-marquee",
     /** The docked sidebar's and properties' edge, `data-dragging` while it's dragged. */
     resizeEdge: "fm-resize-edge",
-    /** The image a drag of entries carries. */
+    /** The image a drag of entries carries, in the file manager and the media manager. */
     dragPreview: "fm-drag-preview",
     /** The upload, download and transfer panels under the content, beside their own names. */
     taskPanel: "fm-task-panel",
@@ -161,7 +161,8 @@ export const fmClasses = {
     mediaGrid: "fm-media-grid",
     /**
      * An asset or group in the grid, around how it's drawn, `aria-selected` while chosen, `data-layout`
-     * `tile` or `row`, `data-held` while it can't be chosen.
+     * `tile` or `row`, `data-held` while it can't be chosen, and while browsing, `data-dragged` while
+     * it's dragged and `data-drop-target` while what's dragged would go into it.
      */
     mediaOption: "fm-media-option",
     /** `MediaTile`, the component's drawing of an asset or group as a tile, `data-kind` its kind. */
@@ -184,6 +185,11 @@ export const fmClasses = {
     mediaField: "fm-media-field",
     /** The bar to choose with, at the media manager's foot. */
     mediaChooseBar: "fm-media-choose-bar",
+    /**
+     * The bar of what's selected while the media manager is browsing, at the library's foot: its count,
+     * Move to… and Delete, or the question before deleting it, `data-confirming` meanwhile.
+     */
+    mediaSelectionBar: "fm-media-selection-bar",
     /** The picker's foot. */
     mediaPickerFooter: "fm-media-picker-footer",
     /** What shows while files are dragged over a library. */

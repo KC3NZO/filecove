@@ -5,6 +5,11 @@
     height: 100%;
     background-color: var(--_fm-background);
     color: var(--_fm-text);
+
+    /* While a touch or pen presses, no browser drags what's under it itself, as the drag is the frame's. */
+    &[data-touch-press] [draggable="true"] {
+        -webkit-user-drag: none;
+    }
 }
 
 .main {

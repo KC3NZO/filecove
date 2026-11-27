@@ -1,3 +1,6 @@
+import type { DragEvent } from "react";
+
+import { useDropTarget } from "../../hooks/use-drop-target";
 import { useLocale } from "../../hooks/use-locale";
 import Icon from "../icons/icon";
 import ButtonBase from "../ui/button-base";
@@ -6,7 +9,7 @@ import { fmClasses } from "../../styles/classes";
 import { cx } from "../../utils/cx";
 import styles from "./group-path.module.css";
 
-import type { FileEntry } from "../../types";
+import type { DropTarget, FileEntry } from "../../types";
 
 interface GroupPathProps {
     /** The library's name, where the path starts. */
@@ -17,23 +20,62 @@ interface GroupPathProps {
     onGoToLevel: (depth: number) => void;
     /** Whether the level it ends at names what's shown as a heading, as it does in the header. */
     heading?: boolean;
+    /**
+     * The level a step of the way leads to as somewhere what's dragged in the library can be dropped,
+     * by how many groups of the trail it has open; without it, the steps take no drops, as in the move
+     * step. A drag resting on a step goes back there, as a drag resting on a group goes into it.
+     */
+    dropTargetAt?: (depth: number) => DropTarget;
 }
+
+const NOT_DROPPING = (): DropTarget[] => [];
+
+// How many groups of the trail the step a drag is over has open.
+const depthAt = (event: DragEvent) => {
+    const step = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-depth]") : null;
+
+    return step ? Number(step.dataset.depth) : undefined;
+};
 
 /**
  * Where the group open is, as it was walked to, as it's only ever listed a level at a time: the
  * library's name and the groups on the way, each going back there, and the one open, which names
  * what's shown: the library itself, with no group open.
  */
-const GroupPath = ({ label, trail, onGoToLevel, heading = true }: GroupPathProps) => {
+const GroupPath = ({ label, trail, onGoToLevel, heading = true, dropTargetAt }: GroupPathProps) => {
     const { text } = useLocale();
     const before = trail.length > 0 ? [label, ...trail.slice(0, -1).map(({ name }) => name)] : [];
+    // Each step before the one open, which is where what's dragged is already, or with what's dragged
+    // from below it, a level it can be dropped in. One hook for all of them, by the step under the pointer.
+    const drop = useDropTarget({
+        targetsAt: dropTargetAt
+            ? (event) => {
+                  const depth = depthAt(event);
+
+                  return depth === undefined ? [] : [dropTargetAt(depth)];
+              }
+            : NOT_DROPPING,
+        onHold: (key) => {
+            const depth = before.findIndex((_, each) => dropTargetAt?.(each).key === key);
+
+            if (depth !== -1) {
+                onGoToLevel(depth);
+            }
+        },
+    });
 
     return (
         <nav aria-label={text.mediaGroupPath} className={cx(styles.path, fmClasses.mediaGroupPath)}>
-            <ol className={styles.list}>
+            <ol className={styles.list} {...(dropTargetAt && drop.handlers)}>
                 {before.map((name, depth) => (
                     <li key={trail[depth - 1]?.id ?? ""} className={styles.item}>
-                        <ButtonBase title={name} className={styles.crumb} onClick={() => onGoToLevel(depth)}>
+                        <ButtonBase
+                            title={name}
+                            data-depth={depth}
+                            data-drop-target={!!dropTargetAt && drop.dropKey === dropTargetAt(depth).key}
+                            className={styles.crumb}
+                            onClick={() => onGoToLevel(depth)}
+                        >
                             <bdi>{name}</bdi>
                         </ButtonBase>
                         <Icon name="chevronRight" className={styles.separator} aria-hidden />

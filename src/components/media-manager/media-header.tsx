@@ -13,7 +13,7 @@ import Text from "../ui/text";
 import GroupPath from "./group-path";
 import styles from "./media-header.module.css";
 
-import type { FileEntry, MediaLayout, MediaSection, SlotAttributes, ToolbarGroup } from "../../types";
+import type { DropTarget, FileEntry, MediaLayout, MediaSection, SlotAttributes, ToolbarGroup } from "../../types";
 
 interface MediaHeaderProps {
     section: MediaSection | undefined;
@@ -21,6 +21,8 @@ interface MediaHeaderProps {
     trail: readonly FileEntry[];
     /** Goes to the level with that many groups of the trail open. */
     onGoToLevel: (depth: number) => void;
+    /** Where what's dragged would go, dropped on a step of the path, while the library is dragged in. */
+    pathDropTargetAt?: (depth: number) => DropTarget;
     /** Opens the details of the group open; missing at the root, and while something's in the library's place. */
     onGroupDetails: (() => void) | undefined;
     groupDetailsRef: Ref<HTMLButtonElement>;
@@ -84,6 +86,7 @@ const MediaHeader = ({
     section,
     trail,
     onGoToLevel,
+    pathDropTargetAt,
     onGroupDetails,
     groupDetailsRef,
     several,
@@ -199,7 +202,12 @@ const MediaHeader = ({
                             </TooltipIconButton>
                         </div>
                     ) : inGroup && section ? (
-                        <GroupPath label={section.label} trail={trail} onGoToLevel={onGoToLevel} />
+                        <GroupPath
+                            label={section.label}
+                            trail={trail}
+                            onGoToLevel={onGoToLevel}
+                            dropTargetAt={pathDropTargetAt}
+                        />
                     ) : (
                         <Text component="h2" noWrap className={styles.title}>
                             {section?.label}

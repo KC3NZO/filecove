@@ -21,6 +21,7 @@ import {
     locale,
     maxChoices,
     multiple,
+    noDrag,
     noOverlap,
     oneVideo,
     relistAfter,
@@ -265,6 +266,7 @@ const MediaApp = () => {
         maxChoices,
         canSelect: oneVideo ? oneVideoAtMost : noOverlap ? noOverlapping : undefined,
         selectGroups,
+        disableDrag: noDrag,
         actions,
         slots: slots ? mediaManagerSlots : undefined,
         ...(uncontrolled

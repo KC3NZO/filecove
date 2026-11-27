@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode, Ref, SetStateAction } from "react";
+import type { DragEvent, ReactNode, Ref, SetStateAction } from "react";
+import { createPortal } from "react-dom";
 
+import { DragContext } from "../../contexts/drag-context";
 import { useAnnouncer } from "../../hooks/use-announcer";
 import { useAssetStates } from "../../hooks/use-asset-states";
 import { overlays, useChosenColumn } from "../../hooks/use-chosen-column";
+import { useEntryDrag } from "../../hooks/use-entry-drag";
 import { useData, useFolder } from "../../hooks/use-folder";
 import { useFilesDrop } from "../../hooks/use-files-drop";
 import { useLevelSearch } from "../../hooks/use-level-search";
@@ -45,11 +48,14 @@ import { allows } from "../../utils/permissions";
 import { holdsTerms, searchTerms } from "../../utils/search";
 import { NO_MODIFIERS, nextSelection } from "../../utils/selection";
 import { pressesKey, typesInField } from "../../utils/shortcut";
+import DragPreview from "../drag/drag-preview";
+import { FileTypeIcon, FolderTypeIcon } from "../icons/file-icon";
 import Icon from "../icons/icon";
 import TransferPanel from "../transfers/transfer-panel";
 import Backdrop from "../ui/backdrop";
 import Text from "../ui/text";
 import UploadPanel from "../uploads/upload-panel";
+import AssetDelete from "./asset-delete";
 import { choiceKey } from "./choice-list";
 import ChoicesPane from "./choices-pane";
 import ChooseBar from "./choose-bar";
@@ -65,12 +71,16 @@ import MediaHeader from "./media-header";
 import MediaMove from "./media-move";
 import MediaProcess from "./media-process";
 import MediaUpload from "./media-upload";
+import SelectionBar from "./selection-bar";
 
 import type { PropertiesCache } from "../../store/properties-cache";
 import type { TransferEnded } from "../../store/transfer-queue";
 import type {
     AssetHold,
+    DragSource,
     DroppedFiles,
+    DropInto,
+    DropTarget,
     EntrySelection,
     FileAdapter,
     FileEntry,
@@ -78,6 +88,8 @@ import type {
     FileUploadItem,
     FieldErrors,
     FollowedAssets,
+    FolderRef,
+    HeldPress,
     MediaActionGroup,
     MediaAssetDraw,
     MediaGridHandle,
@@ -124,6 +136,8 @@ export interface MediaFrameProps {
     selectGroups: boolean;
     /** The app's actions in the header. */
     actions: readonly MediaActionGroup[] | undefined;
+    /** Whether what's shown can't be dragged onto a group or a step of the path while browsing. */
+    disableDrag: boolean;
     onChoose: ((choices: MediaChoice[]) => void) | undefined;
     pickForm: ((asset: FileEntry, section: MediaSection) => MediaPickForm | null) | undefined;
     /** What an asset shows as it's opened, where its library has no `properties` of its own. */
@@ -255,10 +269,29 @@ interface ProcessStep {
     form: MediaProcessForm;
 }
 
-/** An asset or group being asked where it goes, by its library's id, as it was when that opened. */
+/**
+ * Assets or groups being asked where they go, by their library's id, as they were when that opened: the
+ * one shown in the library's place, or what's selected while browsing, of the level it was asked at.
+ */
 interface MoveStep {
     sectionId: string;
-    entry: FileEntry;
+    entries: FileEntry[];
+    /** The level what's selected was asked about at; none for the one shown. */
+    levelKey?: string;
+}
+
+/** What's selected while browsing, being asked about before it's deleted, of the level it was asked at. */
+interface DeleteAsk {
+    levelKey: string;
+    /** By the folder each is in, as the adapter takes entries sharing one. */
+    groups: FileEntry[][];
+}
+
+/** Entries of one folder, which a move or a delete hands the adapter together, with the groups that folder is at. */
+interface FolderPart {
+    among: readonly FileEntry[];
+    source: FolderRef;
+    entries: FileEntry[];
 }
 
 /** A group being edited in its details, by its library's id, with its form as it opened. */
@@ -312,6 +345,10 @@ const NO_UPLOAD_LEVELS: ReadonlyMap<number, UploadLevel> = new Map();
 const NO_HOLDS: ReadonlyMap<string, AssetHold> = new Map();
 const NO_CHOICES: readonly MediaChoice[] = [];
 const NO_ACTIONS: readonly ToolbarGroup[] = [];
+// Files dragged in from outside are the panel's to take, a group taking none of them.
+const NO_UPLOADS_INTO = () => undefined;
+// The steps of the path, as places what's dragged can be dropped, apart from any group's id.
+const LEVEL_KEY = "\u0000level:";
 
 /** How long a file just uploaded is waited for in its library's listing, in ms. */
 const ARRIVAL_WAIT = 10_000;
@@ -407,6 +444,7 @@ const MediaFrame = ({
     canSelect,
     selectGroups,
     actions,
+    disableDrag,
     onChoose,
     pickForm,
     properties,
@@ -505,6 +543,9 @@ const MediaFrame = ({
     // Limits are on what's chosen, so they're nothing while the media manager is only looked through.
     const limit = choosing && multiple ? (countLimit(maxChoices, 1) ?? Infinity) : Infinity;
     const rule = choosing ? canSelect : undefined;
+    // Browsing, what's selected is for acting on in place, as a file manager's is: moved, deleted, dragged
+    // and handed to the app's actions, rather than picked.
+    const browsing = !choosing;
     const { announcement, announce } = useAnnouncer();
 
     const {
@@ -1162,10 +1203,29 @@ const MediaFrame = ({
         [choices, inOpen],
     );
 
-    // The groups shown that can be selected, while the app takes them.
+    // While browsing, what's selected of what's shown, in the order shown: what the selection bar, Move
+    // to…, Delete and a drag act on.
+    const shownSelected = useMemo(
+        () => (browsing ? shownEntries.filter(({ id }) => selectedIds.has(id)) : NO_ENTRIES),
+        [browsing, shownEntries, selectedIds],
+    );
+    // A touch screen's selection mode while browsing, by the level a long-press started it at: every tap
+    // adds or takes out, until nothing there is selected or another level shows.
+    const [selectingAt, setSelectingAt] = useState<string | null>(null);
+
+    if (selectingAt !== null && (selectingAt !== levelKey || shownSelected.length === 0)) {
+        setSelectingAt(null);
+    }
+
+    const selecting = selectingAt === levelKey && shownSelected.length > 0;
+
+    // The groups shown that can be selected, while the app takes them, or while browsing, every one, by
+    // its check, as a click goes in.
     const groupPicks = useMemo(
         () =>
-            choosing && selectGroups && section
+            browsing
+                ? { ...NO_GROUP_PICKS, checks: shownGroupIds }
+                : choosing && selectGroups && section
                 ? groupPicksOf(
                       shownEntries.filter(isGroup),
                       section,
@@ -1173,7 +1233,7 @@ const MediaFrame = ({
                       rule && ((group) => rule(group, section, multiple ? choices : NO_CHOICES, placeOf(group.id))),
                   )
                 : NO_GROUP_PICKS,
-        [choosing, selectGroups, section, shownEntries, selectedIds, rule, multiple, choices, placeOf],
+        [browsing, shownGroupIds, choosing, selectGroups, section, shownEntries, selectedIds, rule, multiple, choices, placeOf],
     );
 
     // Why assets shown can't be added now: as above, or refused by the app's rule beside those picked,
@@ -1308,15 +1368,58 @@ const MediaFrame = ({
         [shownGroupIds, groupPicks, holds, selectedIds],
     );
 
+    // What's selected while browsing made `ids`, the open library's alone, as it's acted on there: those
+    // shown, in the order shown, after those selected already that a search leaves out, kept as they were.
+    const browsePicks = useCallback(
+        (ids: ReadonlySet<string>, anchor: string | null): Picks => {
+            if (sectionId === undefined) {
+                return NO_PICKS;
+            }
+
+            const shown = new Set(order);
+
+            return {
+                items: [
+                    ...picks.items.filter(
+                        (item) => item.sectionId === sectionId && ids.has(item.asset.id) && !shown.has(item.asset.id),
+                    ),
+                    ...shownEntries
+                        .filter(({ id }) => ids.has(id))
+                        .map((asset) => ({ sectionId, asset, values: NO_VALUES, trail: placeOf(asset.id) })),
+                ],
+                anchor: anchor === null ? null : { sectionId, id: anchor },
+            };
+        },
+        [sectionId, order, picks.items, shownEntries, placeOf],
+    );
+
     // Several at once, a click adds or takes away the asset, as a media picker does, and Shift adds
     // those from the last one clicked; what's selected in other libraries stays. One at a time, it
-    // selects the asset alone, in place of what was selected in any library.
+    // selects the asset alone, in place of what was selected in any library. Browsing, it's a file
+    // manager's selection: one alone, Ctrl or ⌘ adding or taking out, Shift a range, groups among them,
+    // and what can't be chosen now as well, as it's acted on rather than chosen.
     const press = useCallback(
         (index: number, keys: { toggle: boolean; range: boolean }) => {
             const id = order[index];
 
+            if (id === undefined) {
+                return;
+            }
+
+            if (browsing) {
+                const base: EntrySelection = {
+                    ids: selectedIds,
+                    anchor: picks.anchor?.sectionId === sectionId ? picks.anchor.id : null,
+                };
+                const next = nextSelection(base, id, keys, order);
+
+                setPicks(browsePicks(next.ids, next.anchor));
+
+                return;
+            }
+
             // One that can't be chosen now isn't selected; one selected already can be taken out.
-            if (id === undefined || (holds.has(id) && !selectedIds.has(id))) {
+            if (holds.has(id) && !selectedIds.has(id)) {
                 return;
             }
 
@@ -1346,6 +1449,8 @@ const MediaFrame = ({
         },
         [
             order,
+            browsing,
+            browsePicks,
             holds,
             shownGroupIds,
             groupPicks,
@@ -1361,8 +1466,10 @@ const MediaFrame = ({
     );
 
     const selectAll = useCallback(() => {
-        setPicks(picksWith(selectable(new Set([...selectedIds, ...order])), order[0] ?? null));
-    }, [picksWith, selectable, selectedIds, order]);
+        const all = new Set([...selectedIds, ...order]);
+
+        setPicks(browsing ? browsePicks(all, order[0] ?? null) : picksWith(selectable(all), order[0] ?? null));
+    }, [browsing, browsePicks, picksWith, selectable, selectedIds, order]);
 
     const clearSelection = useCallback(() => setPicks(NO_PICKS), []);
 
@@ -1478,7 +1585,8 @@ const MediaFrame = ({
     );
 
     // Goes to a level of a library, with what was over the library gone, as opening a folder ends a
-    // search in the file manager, and says where it is, as the focus only says what it's on.
+    // search in the file manager, and says where it is, as the focus only says what it's on. Browsing,
+    // what was selected goes, as it was for acting on where it was, as a file manager's does.
     const leaveFor = useCallback(
         (target: MediaSection, next: readonly FileEntry[]) => {
             goTo({ sectionId: target.id, trail: next });
@@ -1489,9 +1597,14 @@ const MediaFrame = ({
             setMoveStep(null);
             setEditStep(null);
             setCreatingAt(null);
+
+            if (browsing) {
+                setPicks(NO_PICKS);
+            }
+
             announce(text.mediaInGroup(isolate(next.at(-1)?.name ?? target.label)));
         },
-        [goTo, stopSearching, setViewing, announce, text],
+        [goTo, stopSearching, setViewing, browsing, setPicks, announce, text],
     );
 
     // Another level of the open library, the group left or the first thing in it taking the focus.
@@ -1596,8 +1709,13 @@ const MediaFrame = ({
         goTo({ sectionId: section.id, trail: parent });
         stopSearching();
         setCreatingAt(null);
+
+        if (browsing) {
+            setPicks(NO_PICKS);
+        }
+
         setViewing({ sectionId: section.id, entry: openGroup, fromInside: true, among: parent });
-    }, [section, openGroup, trail, goTo, stopSearching, setViewing]);
+    }, [section, openGroup, trail, goTo, stopSearching, browsing, setPicks, setViewing]);
 
     // Back to the library, the asset's tile taking the focus when the view had it; or back into the
     // group its details were opened from, as it was left.
@@ -1815,8 +1933,13 @@ const MediaFrame = ({
         setMoveStep(null);
         setEditStep(null);
         setCreatingAt(null);
+
+        if (browsing) {
+            setPicks(NO_PICKS);
+        }
+
         announce(text.mediaInGroup(isolate(levelName)));
-    }, [location, viewedValue, searchValue, setViewing, stopSearching, announce, text, levelName]);
+    }, [location, viewedValue, searchValue, setViewing, stopSearching, browsing, setPicks, announce, text, levelName]);
 
     // What was shown and searched as of the last render, to tell what the app changed with the location.
     useLayoutEffect(() => {
@@ -1890,9 +2013,19 @@ const MediaFrame = ({
     }, []);
 
     const shownStep = uploadStep && uploadStep.sectionId === sectionId ? uploadStep : null;
+    // The move step, over the asset shown, or over the library for what's selected at the level open.
+    const shownMove =
+        moveStep &&
+        moveStep.sectionId === sectionId &&
+        (moveStep.levelKey === undefined
+            ? moveStep.entries[0]?.id === viewed?.entry.id
+            : moveStep.levelKey === levelKey && !viewed)
+            ? moveStep
+            : null;
+    const movingSelection = !!shownMove && shownMove.levelKey !== undefined;
     // Nothing to search while an asset or a step is shown in the library's place; a search under way
     // comes back with the library.
-    const searchable = !!section && !viewed && !shownStep && !formingGroup;
+    const searchable = !!section && !viewed && !shownStep && !formingGroup && !movingSelection;
 
     // How many the search found once it's answered, said for each new query, as nothing else says it.
     const matchCount =
@@ -1904,7 +2037,7 @@ const MediaFrame = ({
 
     // Files dragged over the library are taken there while it's shown and takes them, of the types
     // it takes as far as a drag tells; otherwise the frame refuses them.
-    const dropsFiles = takesFiles && !viewed && !shownStep && !formingGroup;
+    const dropsFiles = takesFiles && !viewed && !shownStep && !formingGroup && !movingSelection;
     const patterns = useMemo(() => (section ? uploadPatterns(section) : null), [section]);
 
     const { dropping, offerDrop, leaveDrop, takeDrop, pasteFiles } = useFilesDrop(dropsFiles, patterns, askUpload);
@@ -2227,9 +2360,6 @@ const MediaFrame = ({
     const shownEdit =
         editStep && editStep.sectionId === sectionId && editStep.entry.id === viewedEntry?.id ? editStep : null;
 
-    const shownMove =
-        moveStep && moveStep.sectionId === sectionId && moveStep.entry.id === viewedEntry?.id ? moveStep : null;
-
     // After an app's action: what's open and what a search found, on this library's adapter, where what's
     // shown is, and what's kept of it, as the action may have changed any of them.
     const refreshForAction = useCallback(() => {
@@ -2322,86 +2452,409 @@ const MediaFrame = ({
         [section, sectionAdapter, trail, goTo, sections, adapterOf, store],
     );
 
-    // Deleted: back to the library, the asset gone from it and from what's selected, wherever it was
-    // picked through this adapter, and its libraries listed again. A group goes with what's known to be
-    // in it: what was picked among it, a library left open inside it, which goes back to where it was
-    // gone into from, and its listings. What the app gave as `defaultValue` has no known level, so it
-    // stays for the backend to refuse.
-    const assetDeleted = useCallback(
-        (entry: FileEntry, index: number) => {
-            const group = isGroup(entry);
+    // Deleted: gone from the library at once and from what's selected, wherever it was picked through
+    // this adapter, and the folders it was in listed again, with the rest of its libraries, the one after
+    // the first of them taking the focus when `index` says where that was, and said unless told otherwise,
+    // as a failure saying what's left says it. A group goes with what's known to be in it: what was picked
+    // among it, a library left open inside it, which goes back to where it was gone into from, and its
+    // listings. What the app gave as `defaultValue` has no known level, so it stays for the backend to refuse.
+    const entriesDeleted = useCallback(
+        (gone: readonly FileEntry[], index: number | null, folderIds: readonly string[], say = true) => {
+            if (gone.length === 0) {
+                return;
+            }
+
+            const ids = new Set(gone.map(({ id }) => id));
+            const groupIds = new Set(gone.filter(isGroup).map(({ id }) => id));
             const sameAdapter = (id: string) => {
                 const from = sectionsById.get(id);
 
                 return !!from && adapterOf(from) === sectionAdapter;
             };
+            const wasIn = (item: Pick) => !!item.trail?.some(({ id }) => groupIds.has(id));
 
-            if (section) {
-                const gone: MediaChoice = { asset: entry, section, values: NO_VALUES };
-                const wasIn = (item: Pick) =>
-                    group && sameAdapter(item.sectionId) && !!item.trail?.some(({ id }) => id === entry.id);
+            setPicks((previous) => ({
+                ...previous,
+                items: previous.items.filter(
+                    (item) => !(sameAdapter(item.sectionId) && (ids.has(item.asset.id) || wasIn(item))),
+                ),
+            }));
+            gone.filter(isGroup).forEach((group) => leaveGroup(group, sectionAdapter));
+            setDeletedIds((previous) => new Set([...previous, ...ids]));
+            setGoneHits((previous) => new Set([...previous, ...ids]));
+            forgetStates(sectionAdapter, [...ids]);
+            gone.forEach((entry) => propertiesCache.forgetDetails(entry, sectionAdapter));
+            relistAll(sectionAdapter, folderIds);
 
-                setPicks((previous) => ({
-                    ...previous,
-                    items: previous.items.filter((item) => !samePick(item, gone) && !wasIn(item)),
-                }));
+            if (index !== null) {
+                deletedAtRef.current = index;
             }
 
-            if (group) {
-                leaveGroup(entry, sectionAdapter);
+            if (say) {
+                announce(text.deleteDone(gone.length, isolate(gone[0].name)));
             }
+        },
+        [sectionsById, adapterOf, leaveGroup, forgetStates, propertiesCache, sectionAdapter, relistAll, announce, text],
+    );
 
-            setDeletedIds((previous) => new Set(previous).add(entry.id));
-            setGoneHits((previous) => new Set(previous).add(entry.id));
-            forgetStates(sectionAdapter, [entry.id]);
-            propertiesCache.forgetDetails(entry, sectionAdapter);
-            relistAll(sectionAdapter, [viewedFolderId]);
-            deletedAtRef.current = index;
+    // The asset or group shown deleted: back to the library, the next one taking the focus.
+    const assetDeleted = useCallback(
+        (entry: FileEntry, index: number) => {
+            entriesDeleted([entry], index, [viewedFolderId]);
             setViewing(null);
             setProcessStep(null);
             setMoveStep(null);
             setEditStep(null);
-            announce(text.deleteDone(1, isolate(entry.name)));
         },
-        [
-            setViewing,
-            section,
-            sectionsById,
-            adapterOf,
-            leaveGroup,
-            samePick,
-            forgetStates,
-            propertiesCache,
-            sectionAdapter,
-            relistAll,
-            viewedFolderId,
-            announce,
-            text,
-        ],
+        [entriesDeleted, viewedFolderId, setViewing],
     );
 
-    // Sent off into the level with these groups open, back to the library, the next one taking the
-    // focus, as it's gone from here at once.
-    const startMove = (to: readonly FileEntry[]) => {
-        if (!section || !viewed) {
+    // The folder an entry shown is in, and the groups it's at: the level open, or for one a search found
+    // below it, the group its trail ends at.
+    const partOf = useCallback(
+        (id: string): Omit<FolderPart, "entries"> => {
+            const among = placeOf(id);
+            const holder = among.at(-1);
+
+            return { among, source: { id: holder?.id ?? section?.rootId ?? "", name: holder?.name ?? section?.label ?? "" } };
+        },
+        [placeOf, section],
+    );
+
+    // Entries shown by the folder each is in, in the order shown, as the adapter takes entries sharing one.
+    const partsOf = useCallback(
+        (entries: readonly FileEntry[]) => {
+            const parts = new Map<string, FolderPart>();
+
+            entries.forEach((entry) => {
+                const part = partOf(entry.id);
+                const kept = parts.get(part.source.id);
+
+                if (kept) {
+                    kept.entries.push(entry);
+                } else {
+                    parts.set(part.source.id, { ...part, entries: [entry] });
+                }
+            });
+
+            return [...parts.values()];
+        },
+        [partOf],
+    );
+
+    // Whether what holds an entry shown can be changed: the level open, as its listing says, or for one a
+    // search found below it, the group it's in, as far as its trail says, and then the backend.
+    const holderWritable = useCallback(
+        (id: string) => {
+            const among = placeOf(id);
+
+            return among === trail ? writable : allows("write", among.at(-1)?.permissions);
+        },
+        [placeOf, trail, writable],
+    );
+
+    // Whether an entry shown can be moved now: it allows it, its folder can be changed, and it isn't on
+    // its way somewhere already.
+    const movable = useCallback(
+        (entry: FileEntry) => allows("move", entry.permissions) && !movingIds.has(entry.id) && holderWritable(entry.id),
+        [movingIds, holderWritable],
+    );
+
+    // Sends moves off into the level with these groups open, a folder's entries a move, as the adapter
+    // takes entries sharing one, those already there left; they're gone from where they were at once, as
+    // what's on its way is. Browsing, they leave what's selected too, as they leave the level.
+    const queueMoves = (parts: readonly Omit<FolderPart, "among">[], to: readonly FileEntry[]) => {
+        if (!section) {
             return;
         }
 
-        const id = transfers.queue.add(
-            "move",
-            sectionAdapter,
-            sectionAdapter,
-            [viewed.entry],
-            { id: viewedFolderId, name: viewedParent?.name ?? section.label },
-            { id: to.at(-1)?.id ?? section.rootId, name: to.at(-1)?.name ?? section.label },
-            "keepBoth",
-        );
+        const target = { id: to.at(-1)?.id ?? section.rootId, name: to.at(-1)?.name ?? section.label };
+        const sent = new Set<string>();
 
-        movePlaces.current.set(id, { sectionId: section.id, trail: to });
-        deletedAtRef.current = viewed.index;
-        setViewing(null);
+        parts.forEach(({ source, entries }) => {
+            if (source.id === target.id || entries.length === 0) {
+                return;
+            }
+
+            const id = transfers.queue.add("move", sectionAdapter, sectionAdapter, entries, source, target, "keepBoth");
+
+            movePlaces.current.set(id, { sectionId: section.id, trail: to });
+            entries.forEach((entry) => sent.add(entry.id));
+        });
+
+        if (browsing && sent.size > 0) {
+            setPicks((previous) => ({
+                ...previous,
+                items: previous.items.filter((item) => !sent.has(item.asset.id)),
+            }));
+        }
+
+        return sent;
+    };
+
+    // Sent off into the level with these groups open, from the move step: the asset or group shown, back
+    // to the library, or what's selected; the one after the first of them takes the focus, as they're
+    // gone from here at once.
+    const startMove = (to: readonly FileEntry[]) => {
+        if (!section || !shownMove) {
+            return;
+        }
+
+        if (shownMove.levelKey === undefined) {
+            if (!viewed) {
+                return;
+            }
+
+            queueMoves(
+                [{ source: { id: viewedFolderId, name: viewedParent?.name ?? section.label }, entries: [viewed.entry] }],
+                to,
+            );
+            deletedAtRef.current = viewed.index;
+            setViewing(null);
+        } else {
+            const entries = shownMove.entries.filter((entry) => !movingIds.has(entry.id));
+            const first = shownEntries.findIndex(({ id }) => entries.some((entry) => entry.id === id));
+
+            queueMoves(partsOf(entries), to);
+
+            if (first !== -1) {
+                deletedAtRef.current = first;
+            }
+        }
+
         setMoveStep(null);
         setEditStep(null);
+    };
+
+    // Dragging what's selected, or the one grabbed, onto a group or a step of the path moves it there, as
+    // in a file manager: while browsing, where its library can be moved in, unless the app turned it off,
+    // and while nothing covers the library.
+    const dragsHere =
+        browsing &&
+        !disableDrag &&
+        !!section &&
+        !!sectionAdapter.move &&
+        !section.readOnly &&
+        !viewed &&
+        !shownStep &&
+        !formingGroup &&
+        !movingSelection;
+
+    // What a drag picks up: `carried`, by the folder each is in, when every one of them can be moved now.
+    const dragSource = (grabbed: FileEntry, carried: readonly FileEntry[]): DragSource | null =>
+        section && carried.length > 0 && carried.every(movable)
+            ? { parts: partsOf(carried).map(({ among, entries }) => ({ section, trail: [...among], entries })), grabbed }
+            : null;
+
+    // What's dropped on a group or a step of the path goes into that level of the library open, by the
+    // move step's rules: never into one of them or below one, nor where they all are already, with a
+    // group among them only where the library says one can be, and not where the group, or the root as
+    // its listing says, says nothing can be written. It always moves, whatever keys are held, as a
+    // library holds an asset once; the backend has the final say.
+    const dropInto: DropInto = (dragged, _keys, targetSection, targetTrail) => {
+        // The frame's own targets, whose ways are the groups as listed (`groupTargetOf`, `levelTargetAt`),
+        // are the only ones of its section, so a way that isn't entries isn't one of them.
+        if (
+            !section ||
+            targetSection.id !== section.id ||
+            !targetTrail.every((ref): ref is FileEntry => "kind" in ref)
+        ) {
+            return undefined;
+        }
+
+        const into: readonly FileEntry[] = targetTrail;
+        const target = into.at(-1);
+        const targetId = target?.id ?? section.rootId;
+        const entries = dragged.parts.flatMap((part) => part.entries);
+        const ids = new Set(entries.map(({ id }) => id));
+        const sourceOf = (way: readonly FolderRef[]) => ({
+            id: way.at(-1)?.id ?? section.rootId,
+            name: way.at(-1)?.name ?? section.label,
+        });
+
+        if (
+            dragged.parts.some((part) => part.adapter !== sectionAdapter) ||
+            into.some(({ id }) => ids.has(id)) ||
+            dragged.parts.every((part) => sourceOf(part.trail).id === targetId) ||
+            (entries.some(isGroup) && !(groupRule(section, target ?? null) ?? true)) ||
+            !allows("write", target?.permissions, !target && !inGroup ? state?.permissions : undefined)
+        ) {
+            return undefined;
+        }
+
+        return {
+            copy: false,
+            run: () => {
+                const first = shownEntries.findIndex(({ id }) => ids.has(id));
+                const focused = !!panelRef.current?.contains(document.activeElement);
+                const sent = queueMoves(
+                    dragged.parts.map((part) => ({ source: sourceOf(part.trail), entries: part.entries })),
+                    into,
+                );
+
+                // The one dragged had the focus, and is gone from here with the rest, so the one now in
+                // the first one's place takes it.
+                if (sent && sent.size > 0 && first !== -1 && focused) {
+                    deletedAtRef.current = first;
+                }
+            },
+        };
+    };
+
+    const drag = useEntryDrag(
+        adapter,
+        dropInto,
+        NO_UPLOADS_INTO,
+        (dragged) => (dragged.parts.every((part) => !!part.adapter.move) ? "move" : null),
+        frameRef,
+    );
+    const draggedIds = drag.context.dragged?.get(sectionAdapter);
+
+    // A mouse drag from an asset or group carries what's selected when it's among it, or else it alone,
+    // selected alone first, as a file manager's does.
+    const startDrag = (index: number, event: DragEvent) => {
+        const entry = shownEntries[index];
+
+        drag.context.start(event, () => {
+            if (!entry) {
+                return null;
+            }
+
+            if (selectedIds.has(entry.id)) {
+                return dragSource(entry, shownSelected);
+            }
+
+            press(index, NO_MODIFIERS);
+
+            return dragSource(entry, [entry]);
+        });
+    };
+
+    // A long-press on an asset or group, by touch or pen: it starts the selection mode with it selected
+    // alone, or in it adds it, keeping it there, so the finger moving on drags what's selected, as the
+    // file manager's does.
+    const holdAt = (index: number, held: HeldPress) => {
+        const entry = shownEntries[index];
+
+        if (!entry) {
+            return;
+        }
+
+        const carried = selecting
+            ? selectedIds.has(entry.id)
+                ? shownSelected
+                : [...shownSelected, entry]
+            : [entry];
+
+        if (!selecting) {
+            press(index, NO_MODIFIERS);
+        } else if (!selectedIds.has(entry.id)) {
+            press(index, { toggle: true, range: false });
+        }
+
+        setSelectingAt(levelKey);
+
+        if (dragsHere) {
+            drag.context.touch(held, () => dragSource(entry, carried));
+        }
+    };
+
+    // A group shown, as somewhere what's dragged can go, by its index, and a step of the path, by how
+    // many groups of the way it has open.
+    const groupTargetOf = (index: number): DropTarget | undefined => {
+        const entry = shownEntries[index];
+
+        return entry && isGroup(entry) && section
+            ? { key: entry.id, section, trail: [...placeOf(entry.id), entry] }
+            : undefined;
+    };
+    const levelTargetAt = (depth: number): DropTarget => ({
+        key: `${LEVEL_KEY}${depth}`,
+        section: section ?? NO_SECTION,
+        trail: trail.slice(0, depth),
+    });
+
+    // What's selected while browsing, at the library's foot: whether it can be moved, all of it, there
+    // being somewhere to go, and deleted, all of it, and the question before deleting it.
+    const selectionMovable =
+        shownSelected.length > 0 &&
+        !!section &&
+        !!sectionAdapter.move &&
+        !section.readOnly &&
+        shownSelected.every(movable) &&
+        (trail.length > 0 ||
+            shownSelected.some(({ id }) => placeOf(id) !== trail) ||
+            leveled.some((entry) => isGroup(entry) && !selectedIds.has(entry.id)));
+    const selectionDeletable =
+        shownSelected.length > 0 &&
+        !!section &&
+        !!sectionAdapter.delete &&
+        !section.readOnly &&
+        shownSelected.every(
+            (entry) => allows("delete", entry.permissions) && !movingIds.has(entry.id) && holderWritable(entry.id),
+        );
+    const [deleteAsk, setDeleteAsk] = useState<DeleteAsk | null>(null);
+    const shownDeleteAsk = browsing && deleteAsk?.levelKey === levelKey ? deleteAsk : null;
+    const barShown = browsing && shownSelected.length > 0 && !viewed && !shownStep && !formingGroup && !movingSelection;
+
+    // The question goes with the bar, as what's selected has gone or something covers the library, so it
+    // never comes back later about what was selected then.
+    if (deleteAsk && !barShown) {
+        setDeleteAsk(null);
+    }
+    const moveButtonRef = useRef<HTMLButtonElement>(null);
+    const deleteButtonRef = useRef<HTMLButtonElement>(null);
+    // The bar's button the focus goes back to, once the move step or the question it opened has gone.
+    const barFocusRef = useRef<"move" | "delete" | null>(null);
+
+    useLayoutEffect(() => {
+        const back = barFocusRef.current;
+
+        if (back === null || !barShown || shownDeleteAsk) {
+            return;
+        }
+
+        barFocusRef.current = null;
+        (back === "move" ? moveButtonRef : deleteButtonRef).current?.focus();
+    });
+
+    const askDelete = selectionDeletable
+        ? () => setDeleteAsk({ levelKey, groups: partsOf(shownSelected).map(({ entries }) => entries) })
+        : undefined;
+
+    const closeDeleteAsk = () => {
+        barFocusRef.current = "delete";
+        setDeleteAsk(null);
+    };
+
+    // Some or all of what was asked gone: out of the library at once, the one after the first of them
+    // taking the focus once it's all gone, and said then; refused partway, the question stays for the
+    // rest, saying what's left.
+    const selectionDeleted = (went: FileEntry[], done: boolean) => {
+        const ids = new Set(went.map(({ id }) => id));
+        const first = shownEntries.findIndex(({ id }) => ids.has(id));
+
+        entriesDeleted(
+            went,
+            done && first !== -1 ? first : null,
+            partsOf(went).map(({ source }) => source.id),
+            done,
+        );
+
+        if (done) {
+            setDeleteAsk(null);
+        }
+    };
+
+    const moveSelection =
+        selectionMovable && section ? () => setMoveStep({ sectionId: section.id, entries: shownSelected, levelKey }) : undefined;
+
+    const closeMove = () => {
+        if (shownMove?.levelKey !== undefined) {
+            barFocusRef.current = "move";
+        }
+
+        setMoveStep(null);
     };
 
     const retryMove = (item: TransferItem) => {
@@ -2434,16 +2887,29 @@ const MediaFrame = ({
     };
 
     // A move ended: the levels it touched are listed again, whatever came of it once it reached the
-    // backend. Gone, what's selected of it follows it there, with the entry as it now is: without one its
-    // id may be dead, so it's dropped, as are the picks inside a group whose id changed, those inside one
-    // keeping its own staying, with the way to them through where it went. The way there is only known
-    // in the library it was moved in, so another library's picks just don't know their level.
+    // backend. What of it went, all of it once it's done, or what the adapter reported before it failed
+    // or was called off, is gone from where it was, and what's selected of it follows it there, with the
+    // entry as it now is: without one its id may be dead, so it's dropped, as are the picks inside a group
+    // whose id changed, those inside one keeping its own staying, with the way to them through where it
+    // went. The way there is only known in the library it was moved in, so another library's picks just
+    // don't know their level.
     useLayoutEffect(() => {
         moveEnded.current = (item, outcome, _items, made) => {
             const place = movePlaces.current.get(item.id);
-            const [entry] = item.entries;
-            const now = made?.[0] ?? item.went[0]?.made;
-            const went = outcome === "done" || item.went.length > 0;
+            // Each entry given with what it became, `made` being one for each, in their order, as they
+            // were all kept both.
+            const went = item.entries.flatMap((entry, index) => {
+                const reported = item.went.find((each) => each.entry.id === entry.id);
+
+                if (outcome !== "done" && !reported) {
+                    return [];
+                }
+
+                const now = (made && made.length === item.entries.length ? made[index] : undefined) ?? reported?.made;
+
+                return [{ entry, now }];
+            });
+            const [first] = item.entries;
 
             if (outcome !== "failed") {
                 movePlaces.current.delete(item.id);
@@ -2453,16 +2919,19 @@ const MediaFrame = ({
                 relistAll(item.adapter, [item.source.id, item.target.id]);
             }
 
-            if (!went) {
+            if (went.length === 0) {
                 if (outcome === "failed") {
-                    announce(text.moveFailedNotice(1, isolate(entry.name), isolate(item.target.name)));
+                    announce(
+                        text.moveFailedNotice(item.entries.length, isolate(first.name), isolate(item.target.name)),
+                    );
                 }
 
                 return;
             }
 
-            const group = isGroup(entry);
-            const kept = group && now?.id === entry.id;
+            const nowOf = new Map(went.map(({ entry, now }) => [entry.id, now]));
+            // The groups among them, each keeping its own id or not, and where what's picked inside it now is.
+            const groupsWent = went.filter(({ entry }) => isGroup(entry));
             const trailIn = (sectionIdOf: string) => (place?.sectionId === sectionIdOf ? place.trail : undefined);
 
             setPicks((previous) => ({
@@ -2474,38 +2943,47 @@ const MediaFrame = ({
                         return [pick];
                     }
 
-                    if (pick.asset.id === entry.id) {
+                    if (nowOf.has(pick.asset.id)) {
+                        const now = nowOf.get(pick.asset.id);
+
                         return now ? [{ ...pick, asset: now, trail: trailIn(pick.sectionId) }] : [];
                     }
 
-                    const at = group ? (pick.trail?.findIndex(({ id }) => id === entry.id) ?? -1) : -1;
+                    for (const { entry, now } of groupsWent) {
+                        const at = pick.trail?.findIndex(({ id }) => id === entry.id) ?? -1;
 
-                    if (at === -1 || !pick.trail) {
-                        return [pick];
+                        if (at !== -1 && pick.trail) {
+                            const to = trailIn(pick.sectionId);
+
+                            return now && now.id === entry.id
+                                ? [{ ...pick, trail: to && [...to, now, ...pick.trail.slice(at + 1)] }]
+                                : [];
+                        }
                     }
 
-                    const to = trailIn(pick.sectionId);
-
-                    return kept && now
-                        ? [{ ...pick, trail: to && [...to, now, ...pick.trail.slice(at + 1)] }]
-                        : [];
+                    return [pick];
                 }),
             }));
 
-            if (group) {
-                leaveGroup(entry, item.adapter);
-            }
-
-            setGoneHits((previous) => new Set(previous).add(entry.id));
+            groupsWent.forEach(({ entry }) => leaveGroup(entry, item.adapter));
+            setGoneHits((previous) => new Set([...previous, ...nowOf.keys()]));
 
             // Gone from here at once, as what's on its way was, until the listing comes back without it.
             if (item.source.id === folderId && item.adapter === sectionAdapter) {
-                setDeletedIds((previous) => new Set(previous).add(entry.id));
+                setDeletedIds((previous) => new Set([...previous, ...nowOf.keys()]));
             }
 
-            forgetStates(item.adapter, [entry.id]);
-            propertiesCache.forgetDetails(entry, item.adapter);
-            announce(text.moveDone(1, isolate(now?.name ?? entry.name), isolate(item.target.name)));
+            forgetStates(item.adapter, [...nowOf.keys()]);
+            went.forEach(({ entry }) => propertiesCache.forgetDetails(entry, item.adapter));
+
+            const [{ entry, now }] = went;
+            const target = isolate(item.target.name);
+
+            announce(
+                went.length < item.entries.length
+                    ? text.movePartlyDone(went.length, item.entries.length, target)
+                    : text.moveDone(went.length, isolate(now?.name ?? entry.name), target),
+            );
         };
     });
 
@@ -2688,7 +3166,7 @@ const MediaFrame = ({
                 return true;
             },
             upload: (files) => {
-                if (!takesFiles || formingGroup || shownStep || viewing?.fromInside) {
+                if (!takesFiles || formingGroup || shownStep || movingSelection || viewing?.fromInside) {
                     return false;
                 }
 
@@ -2800,6 +3278,8 @@ const MediaFrame = ({
                     event.preventDefault();
                 }
             }}
+            // A touch or pen press keeps the browser from dragging what it's on itself (`data-touch-press`).
+            onPointerDownCapture={drag.onPointerDownCapture}
             // Files dropped anywhere the library doesn't take them are refused, or the browser would
             // open them in place of the page.
             onDragOver={(event) => {
@@ -2808,11 +3288,16 @@ const MediaFrame = ({
                     event.dataTransfer.dropEffect = "none";
                 }
             }}
+            // A drag of what's shown ends once its drop has bubbled up here, as moving it may take its
+            // tile away before its dragend comes.
             onDrop={(event) => {
                 if (carriesFiles(event) && !event.defaultPrevented) {
                     event.preventDefault();
                 }
+
+                drag.end();
             }}
+            onDragEnd={drag.end}
         >
             {several && (
                 <>
@@ -2828,302 +3313,373 @@ const MediaFrame = ({
                     />
                 </>
             )}
-            <div className={styles.main}>
-                <MediaHeader
-                    section={section}
-                    trail={trail}
-                    onGoToLevel={goToLevel}
-                    onGroupDetails={opensOpenGroup && !viewed && !shownStep && !formingGroup ? openGroupDetails : undefined}
-                    groupDetailsRef={groupDetailsRef}
-                    several={several}
-                    librariesOpen={librariesOpen}
-                    librariesOpenerRef={librariesOpenerRef}
-                    onOpenLibraries={() => setLibrariesOpen(true)}
-                    searchable={searchable}
-                    searching={searching && searchable}
-                    query={query}
-                    searchInputRef={searchInputRef}
-                    searchButtonRef={searchButtonRef}
-                    onQueryChange={setQuery}
-                    onToggleSearch={() => (searching ? closeSearch() : openSearch())}
-                    onCloseSearch={closeSearch}
-                    onDismissSearch={stopSearching}
-                    onFocusAssets={focusAssets}
-                    // Nothing to switch while an asset or a step is shown in the library's place.
-                    otherLayout={viewed || shownStep || formingGroup ? undefined : otherLayout}
-                    onSwitchLayout={switchLayout}
-                    onNewGroup={
-                        createsGroups && !viewed && !shownStep
-                            ? () => (creatingGroup ? closeNewGroup() : setCreatingAt(levelKey))
-                            : undefined
-                    }
-                    newGroupLabel={newGroupForm?.title ?? text.mediaNewGroup}
-                    creatingGroup={creatingGroup}
-                    newGroupRef={newGroupRef}
-                    actions={actionGroups}
-                    // Not from a group's details opened from inside it, where it would go in the level above.
-                    onUpload={
-                        takesFiles && !formingGroup && !viewing?.fromInside
-                            ? () => pickerRef.current?.click()
-                            : undefined
-                    }
-                    uploadRef={uploadButtonRef}
-                    attributes={slotProps.header}
-                />
-                <input
-                    ref={pickerRef}
-                    type="file"
-                    multiple
-                    hidden
-                    tabIndex={-1}
-                    accept={typeof section?.acceptUploads === "string" ? section.acceptUploads : undefined}
-                    onChange={(event) => {
-                        const files = Array.from(event.target.files ?? []);
+            <DragContext value={drag.context}>
+                <div className={styles.main}>
+                    <MediaHeader
+                        section={section}
+                        trail={trail}
+                        onGoToLevel={goToLevel}
+                        pathDropTargetAt={dragsHere ? levelTargetAt : undefined}
+                        onGroupDetails={
+                            opensOpenGroup && !viewed && !shownStep && !formingGroup && !movingSelection
+                                ? openGroupDetails
+                                : undefined
+                        }
+                        groupDetailsRef={groupDetailsRef}
+                        several={several}
+                        librariesOpen={librariesOpen}
+                        librariesOpenerRef={librariesOpenerRef}
+                        onOpenLibraries={() => setLibrariesOpen(true)}
+                        searchable={searchable}
+                        searching={searching && searchable}
+                        query={query}
+                        searchInputRef={searchInputRef}
+                        searchButtonRef={searchButtonRef}
+                        onQueryChange={setQuery}
+                        onToggleSearch={() => (searching ? closeSearch() : openSearch())}
+                        onCloseSearch={closeSearch}
+                        onDismissSearch={stopSearching}
+                        onFocusAssets={focusAssets}
+                        // Nothing to switch while an asset or a step is shown in the library's place.
+                        otherLayout={viewed || shownStep || formingGroup || movingSelection ? undefined : otherLayout}
+                        onSwitchLayout={switchLayout}
+                        onNewGroup={
+                            createsGroups && !viewed && !shownStep && !movingSelection
+                                ? () => (creatingGroup ? closeNewGroup() : setCreatingAt(levelKey))
+                                : undefined
+                        }
+                        newGroupLabel={newGroupForm?.title ?? text.mediaNewGroup}
+                        creatingGroup={creatingGroup}
+                        newGroupRef={newGroupRef}
+                        actions={actionGroups}
+                        // Not from a group's details opened from inside it, where it would go in the level above.
+                        onUpload={
+                            takesFiles && !formingGroup && !movingSelection && !viewing?.fromInside
+                                ? () => pickerRef.current?.click()
+                                : undefined
+                        }
+                        uploadRef={uploadButtonRef}
+                        attributes={slotProps.header}
+                    />
+                    <input
+                        ref={pickerRef}
+                        type="file"
+                        multiple
+                        hidden
+                        tabIndex={-1}
+                        accept={typeof section?.acceptUploads === "string" ? section.acceptUploads : undefined}
+                        onChange={(event) => {
+                            const files = Array.from(event.target.files ?? []);
 
-                        // Emptied, so picking the same files again still changes it.
-                        event.target.value = "";
-                        askUpload({ files, folders: [] });
-                    }}
-                />
-                <div
-                    ref={panelRef}
-                    className={styles.panel}
-                    onDragEnter={offerDrop}
-                    onDragOver={offerDrop}
-                    onDragLeave={leaveDrop}
-                    onDrop={takeDrop}
-                    onPaste={pasteFiles}
-                >
-                    <div className={styles.grid} data-covered={!!viewed || !!shownStep || formingGroup}>
-                        {creatingGroup && !newGroupForm && (
-                            <GroupCreate
-                                // Beside the grid, so it can't have the same key, which would leave it behind.
-                                key={`new/${levelKey}`}
+                            // Emptied, so picking the same files again still changes it.
+                            event.target.value = "";
+                            askUpload({ files, folders: [] });
+                        }}
+                    />
+                    <div
+                        ref={panelRef}
+                        className={styles.panel}
+                        onDragEnter={offerDrop}
+                        onDragOver={offerDrop}
+                        onDragLeave={leaveDrop}
+                        onDrop={takeDrop}
+                        onPaste={pasteFiles}
+                    >
+                        <div className={styles.grid} data-covered={!!viewed || !!shownStep || formingGroup || movingSelection}>
+                            {creatingGroup && !newGroupForm && (
+                                <GroupCreate
+                                    // Beside the grid, so it can't have the same key, which would leave it behind.
+                                    key={`new/${levelKey}`}
+                                    adapter={sectionAdapter}
+                                    parentId={folderId}
+                                    onCancel={closeNewGroup}
+                                    onCreated={groupCreated}
+                                    onLeft={() => relistAll(sectionAdapter)}
+                                />
+                            )}
+                            {section ? (
+                                <MediaGrid
+                                    // Each level's own, as another library's `renderAsset`, with hooks of
+                                    // its own, may draw an asset of the same id, and each starts at its top.
+                                    key={levelKey}
+                                    ref={gridRef}
+                                    entries={shownEntries}
+                                    trails={search.trails}
+                                    uploads={shownUploads}
+                                    kind={section.kind}
+                                    layout={layout}
+                                    adapter={sectionAdapter}
+                                    drawAsset={drawAsset}
+                                    drawGroup={drawGroup}
+                                    opensGroups={opensGroups}
+                                    header={
+                                        openGroup &&
+                                        drawHeader && <GroupHeader draw={drawHeader} group={openGroup} section={section} />
+                                    }
+                                    label={levelName}
+                                    selectedIds={selectedIds}
+                                    holds={holds}
+                                    works={works}
+                                    groupChecks={groupPicks.checks}
+                                    full={full}
+                                    multiple={multiple}
+                                    browsing={browsing}
+                                    selecting={selecting}
+                                    onLongPress={browsing ? holdAt : undefined}
+                                    draggable={dragsHere}
+                                    onDragStart={dragsHere ? startDrag : undefined}
+                                    draggedIds={draggedIds}
+                                    dropTargetOf={dragsHere ? groupTargetOf : undefined}
+                                    onDelete={askDelete}
+                                    onClearSelection={clearSelection}
+                                    status={search.on ? search.status : (state?.status ?? "loading")}
+                                    hasMedia={search.on || leveled.length > 0}
+                                    busy={search.on ? search.searching : state?.status === "loading" || !!state?.checking}
+                                    error={errorMessage}
+                                    onRetry={search.on ? search.retry : reloadLibrary}
+                                    onPress={press}
+                                    onActivate={activate}
+                                    onEnterGroup={enterGroupAt}
+                                    onLevelUp={inGroup ? levelUp : undefined}
+                                    onOpen={openAsset}
+                                    onSelectAll={selectAll}
+                                    section={section}
+                                    group={openGroup ?? null}
+                                    query={query}
+                                    onUpload={takesFiles ? () => pickerRef.current?.click() : undefined}
+                                    slots={slots}
+                                    assetSlot={slotProps.asset}
+                                />
+                            ) : (
+                                <div role="status" className={cx(styles.noLibraries, fmClasses.state)}>
+                                    {NoSections ? (
+                                        <NoSections />
+                                    ) : (
+                                        <>
+                                            <Icon name="pictures" />
+                                            <Text variant="body1">{text.mediaNoLibraries}</Text>
+                                        </>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                        {viewed && section && (
+                            <MediaAsset
+                                entry={viewed.entry}
+                                section={section}
+                                layout={layout}
                                 adapter={sectionAdapter}
+                                backTo={viewing?.fromInside ? viewed.entry.name : levelName}
+                                choosing={choosing && (!viewedGroup || groupPicks.checks.has(viewed.entry.id))}
+                                selected={selectedIds.has(viewed.entry.id)}
+                                hold={viewedHold}
+                                work={viewedWork}
+                                previewers={sectionPreviewers}
+                                definitions={viewedDefinitions}
+                                propertiesCache={propertiesCache}
+                                onBack={closeAsset}
+                                onPrevious={
+                                    viewed.step > 0 ? () => viewAt(shownAssets[viewed.step - 1]) : undefined
+                                }
+                                onNext={
+                                    viewed.step !== -1 && viewed.step < shownAssets.length - 1
+                                        ? () => viewAt(shownAssets[viewed.step + 1])
+                                        : undefined
+                                }
+                                onToggleSelected={toggleViewed}
+                                onProcess={
+                                    viewedProcess
+                                        ? () =>
+                                              setProcessStep({
+                                                  sectionId: section.id,
+                                                  entry: viewed.entry,
+                                                  form: viewedProcess,
+                                              })
+                                        : undefined
+                                }
+                                onEdit={
+                                    viewedEdit
+                                        ? () =>
+                                              setEditStep({ sectionId: section.id, entry: viewed.entry, form: viewedEdit })
+                                        : undefined
+                                }
+                                onMove={
+                                    viewedMovable
+                                        ? () => setMoveStep({ sectionId: section.id, entries: [viewed.entry] })
+                                        : undefined
+                                }
+                                covered={!!shownProcess || !!shownMove || !!shownEdit}
+                                deletable={viewedDeletable}
+                                onDeleted={() => assetDeleted(viewed.entry, viewed.index)}
+                                onDeleteLeft={() => relistAll(sectionAdapter)}
+                                onUpdated={reloadLibrary}
+                            />
+                        )}
+                        {shownProcess && section && (
+                            <MediaProcess
+                                key={shownProcess.entry.id}
+                                entry={viewed?.entry ?? shownProcess.entry}
+                                section={section}
+                                adapter={sectionAdapter}
+                                form={viewedProcess ?? shownProcess.form}
+                                unavailable={!viewedProcess}
+                                onCancel={() => setProcessStep(null)}
+                                onSent={(taken) => processSent(shownProcess.entry, taken)}
+                            />
+                        )}
+                        {shownEdit && section && (
+                            <MediaGroup
+                                key={shownEdit.entry.id}
+                                group={viewed?.entry ?? shownEdit.entry}
+                                parent={viewedParent}
+                                parentId={viewedFolderId}
+                                section={section}
+                                adapter={sectionAdapter}
+                                form={viewedEdit ?? shownEdit.form}
+                                backLabel={text.mediaBackToAsset(isolate(shownEdit.entry.name))}
+                                onCancel={() => setEditStep(null)}
+                                onDone={(now) => groupEdited(viewed?.entry ?? shownEdit.entry, now)}
+                                onLeft={() => {
+                                    propertiesCache.forgetDetails(shownEdit.entry, sectionAdapter);
+                                    relistAll(sectionAdapter);
+                                }}
+                            />
+                        )}
+                        {formingGroup && newGroupForm && section && (
+                            <MediaGroup
+                                key={`new/${levelKey}`}
+                                group={null}
+                                parent={openGroup ?? null}
                                 parentId={folderId}
+                                section={section}
+                                adapter={sectionAdapter}
+                                form={newGroupForm}
+                                backLabel={text.mediaBackToLibrary(levelName)}
                                 onCancel={closeNewGroup}
-                                onCreated={groupCreated}
+                                onDone={(made) => made && groupCreated(made)}
                                 onLeft={() => relistAll(sectionAdapter)}
                             />
                         )}
-                        {section ? (
-                            <MediaGrid
-                                // Each level's own, as another library's `renderAsset`, with hooks of
-                                // its own, may draw an asset of the same id, and each starts at its top.
-                                key={levelKey}
-                                ref={gridRef}
-                                entries={shownEntries}
-                                trails={search.trails}
-                                uploads={shownUploads}
-                                kind={section.kind}
-                                layout={layout}
-                                adapter={sectionAdapter}
-                                drawAsset={drawAsset}
-                                drawGroup={drawGroup}
-                                opensGroups={opensGroups}
-                                header={
-                                    openGroup &&
-                                    drawHeader && <GroupHeader draw={drawHeader} group={openGroup} section={section} />
+                        {shownMove && section && (
+                            <MediaMove
+                                key={shownMove.levelKey ?? shownMove.entries[0]?.id}
+                                entries={
+                                    shownMove.levelKey === undefined
+                                        ? [viewed?.entry ?? shownMove.entries[0]]
+                                        : shownMove.entries
                                 }
-                                label={levelName}
-                                selectedIds={selectedIds}
-                                holds={holds}
-                                works={works}
-                                groupChecks={groupPicks.checks}
-                                full={full}
-                                multiple={multiple}
-                                status={search.on ? search.status : (state?.status ?? "loading")}
-                                hasMedia={search.on || leveled.length > 0}
-                                busy={search.on ? search.searching : state?.status === "loading" || !!state?.checking}
-                                error={errorMessage}
-                                onRetry={search.on ? search.retry : reloadLibrary}
-                                onPress={press}
-                                onActivate={activate}
-                                onEnterGroup={enterGroupAt}
-                                onLevelUp={inGroup ? levelUp : undefined}
-                                onOpen={openAsset}
-                                onSelectAll={selectAll}
                                 section={section}
-                                group={openGroup ?? null}
-                                query={query}
-                                onUpload={takesFiles ? () => pickerRef.current?.click() : undefined}
-                                slots={slots}
-                                assetSlot={slotProps.asset}
+                                from={shownMove.levelKey === undefined ? viewedTrail : trail}
+                                sources={
+                                    shownMove.levelKey === undefined
+                                        ? new Set([viewedFolderId])
+                                        : new Set(shownMove.entries.map(({ id }) => partOf(id).source.id))
+                                }
+                                movingIds={movingIds}
+                                backLabel={
+                                    shownMove.levelKey === undefined
+                                        ? text.mediaBackToAsset(isolate((viewed?.entry ?? shownMove.entries[0]).name))
+                                        : text.mediaBackToLibrary(levelName)
+                                }
+                                onCancel={closeMove}
+                                onMove={startMove}
+                            />
+                        )}
+                        {shownStep && section && (
+                            <MediaUpload
+                                key={shownStep.key}
+                                section={section}
+                                levelName={shownStep.into.name}
+                                adapter={sectionAdapter}
+                                check={shownStep.check}
+                                form={shownStep.form}
+                                onCancel={closeUploadStep}
+                                onUpload={(values) => {
+                                    sendUpload(section, shownStep.into, shownStep.check.files, values);
+                                    closeUploadStep();
+                                }}
+                            />
+                        )}
+                        {dropping && section && <DropZone label={text.mediaDropToUpload(isolate(levelName))} />}
+                        {barShown && section && shownDeleteAsk ? (
+                            <AssetDelete
+                                key={shownDeleteAsk.levelKey}
+                                groups={shownDeleteAsk.groups}
+                                adapter={sectionAdapter}
+                                placement="bottom"
+                                onCancel={closeDeleteAsk}
+                                onDeleted={selectionDeleted}
+                                onLeft={() => relistAll(sectionAdapter)}
                             />
                         ) : (
-                            <div role="status" className={cx(styles.noLibraries, fmClasses.state)}>
-                                {NoSections ? (
-                                    <NoSections />
-                                ) : (
-                                    <>
-                                        <Icon name="pictures" />
-                                        <Text variant="body1">{text.mediaNoLibraries}</Text>
-                                    </>
-                                )}
-                            </div>
+                            barShown && (
+                                <SelectionBar
+                                    count={shownSelected.length}
+                                    onClear={clearSelection}
+                                    onSelectAll={shownSelected.length < shownEntries.length ? selectAll : undefined}
+                                    onMove={moveSelection}
+                                    onDelete={askDelete}
+                                    moveRef={moveButtonRef}
+                                    deleteRef={deleteButtonRef}
+                                />
+                            )
                         )}
                     </div>
-                    {viewed && section && (
-                        <MediaAsset
-                            entry={viewed.entry}
-                            section={section}
-                            layout={layout}
-                            adapter={sectionAdapter}
-                            backTo={viewing?.fromInside ? viewed.entry.name : levelName}
-                            choosing={choosing && (!viewedGroup || groupPicks.checks.has(viewed.entry.id))}
-                            selected={selectedIds.has(viewed.entry.id)}
-                            hold={viewedHold}
-                            work={viewedWork}
-                            previewers={sectionPreviewers}
-                            definitions={viewedDefinitions}
-                            propertiesCache={propertiesCache}
-                            onBack={closeAsset}
-                            onPrevious={
-                                viewed.step > 0 ? () => viewAt(shownAssets[viewed.step - 1]) : undefined
-                            }
-                            onNext={
-                                viewed.step !== -1 && viewed.step < shownAssets.length - 1
-                                    ? () => viewAt(shownAssets[viewed.step + 1])
-                                    : undefined
-                            }
-                            onToggleSelected={toggleViewed}
-                            onProcess={
-                                viewedProcess
-                                    ? () =>
-                                          setProcessStep({
-                                              sectionId: section.id,
-                                              entry: viewed.entry,
-                                              form: viewedProcess,
-                                          })
-                                    : undefined
-                            }
-                            onEdit={
-                                viewedEdit
-                                    ? () =>
-                                          setEditStep({ sectionId: section.id, entry: viewed.entry, form: viewedEdit })
-                                    : undefined
-                            }
-                            onMove={
-                                viewedMovable
-                                    ? () => setMoveStep({ sectionId: section.id, entry: viewed.entry })
-                                    : undefined
-                            }
-                            covered={!!shownProcess || !!shownMove || !!shownEdit}
-                            deletable={viewedDeletable}
-                            onDeleted={() => assetDeleted(viewed.entry, viewed.index)}
-                            onDeleteLeft={() => relistAll(sectionAdapter)}
-                            onUpdated={reloadLibrary}
+                    {uploads.items.length > 0 && (
+                        <div className={styles.uploads}>
+                            <UploadPanel
+                                items={uploads.items}
+                                onCancel={uploads.queue.cancel}
+                                onRetry={uploads.queue.retry}
+                                onCancelAll={uploads.queue.cancelAll}
+                                onClear={clearUploads}
+                            />
+                        </div>
+                    )}
+                    {shownMoves.length > 0 && (
+                        <div className={styles.uploads}>
+                            <TransferPanel
+                                items={shownMoves}
+                                onCancel={transfers.queue.cancel}
+                                onRetry={retryMove}
+                                onCancelAll={transfers.queue.cancelAll}
+                                onClear={clearMoves}
+                            />
+                        </div>
+                    )}
+                    {drag.preview &&
+                        createPortal(
+                            <DragPreview
+                                ref={drag.previewRef}
+                                entry={drag.preview.entry}
+                                icon={
+                                    drag.preview.entry.kind === "folder" ? (
+                                        <FolderTypeIcon folderName={drag.preview.entry.name} size="1.25rem" />
+                                    ) : (
+                                        <FileTypeIcon fileName={drag.preview.entry.name} size="1.25rem" />
+                                    )
+                                }
+                                count={drag.preview.count}
+                                touch={drag.preview.touch}
+                                effect={drag.effect}
+                            />,
+                            document.body,
+                        )}
+                    {choosing && (
+                        <ChooseBar
+                            count={count}
+                            selectedText={selectedText}
+                            note={limitNote}
+                            held={onChoose ? chooseHeld : undefined}
+                            chosenOpen={chosenOverlay}
+                            showOpener={!chosenEmpty}
+                            openerRef={openerRef}
+                            onOpenChosen={() => setChosenOverlay(true)}
+                            onChoose={onChoose && (() => !chooseHeld && handOver(choices))}
                         />
                     )}
-                    {shownProcess && section && (
-                        <MediaProcess
-                            key={shownProcess.entry.id}
-                            entry={viewed?.entry ?? shownProcess.entry}
-                            section={section}
-                            adapter={sectionAdapter}
-                            form={viewedProcess ?? shownProcess.form}
-                            unavailable={!viewedProcess}
-                            onCancel={() => setProcessStep(null)}
-                            onSent={(taken) => processSent(shownProcess.entry, taken)}
-                        />
-                    )}
-                    {shownEdit && section && (
-                        <MediaGroup
-                            key={shownEdit.entry.id}
-                            group={viewed?.entry ?? shownEdit.entry}
-                            parent={viewedParent}
-                            parentId={viewedFolderId}
-                            section={section}
-                            adapter={sectionAdapter}
-                            form={viewedEdit ?? shownEdit.form}
-                            backLabel={text.mediaBackToAsset(isolate(shownEdit.entry.name))}
-                            onCancel={() => setEditStep(null)}
-                            onDone={(now) => groupEdited(viewed?.entry ?? shownEdit.entry, now)}
-                            onLeft={() => {
-                                propertiesCache.forgetDetails(shownEdit.entry, sectionAdapter);
-                                relistAll(sectionAdapter);
-                            }}
-                        />
-                    )}
-                    {formingGroup && newGroupForm && section && (
-                        <MediaGroup
-                            key={`new/${levelKey}`}
-                            group={null}
-                            parent={openGroup ?? null}
-                            parentId={folderId}
-                            section={section}
-                            adapter={sectionAdapter}
-                            form={newGroupForm}
-                            backLabel={text.mediaBackToLibrary(levelName)}
-                            onCancel={closeNewGroup}
-                            onDone={(made) => made && groupCreated(made)}
-                            onLeft={() => relistAll(sectionAdapter)}
-                        />
-                    )}
-                    {shownMove && section && (
-                        <MediaMove
-                            key={shownMove.entry.id}
-                            entry={viewed?.entry ?? shownMove.entry}
-                            section={section}
-                            from={viewedTrail}
-                            movingIds={movingIds}
-                            onCancel={() => setMoveStep(null)}
-                            onMove={startMove}
-                        />
-                    )}
-                    {shownStep && section && (
-                        <MediaUpload
-                            key={shownStep.key}
-                            section={section}
-                            levelName={shownStep.into.name}
-                            adapter={sectionAdapter}
-                            check={shownStep.check}
-                            form={shownStep.form}
-                            onCancel={closeUploadStep}
-                            onUpload={(values) => {
-                                sendUpload(section, shownStep.into, shownStep.check.files, values);
-                                closeUploadStep();
-                            }}
-                        />
-                    )}
-                    {dropping && section && <DropZone label={text.mediaDropToUpload(isolate(levelName))} />}
                 </div>
-                {uploads.items.length > 0 && (
-                    <div className={styles.uploads}>
-                        <UploadPanel
-                            items={uploads.items}
-                            onCancel={uploads.queue.cancel}
-                            onRetry={uploads.queue.retry}
-                            onCancelAll={uploads.queue.cancelAll}
-                            onClear={clearUploads}
-                        />
-                    </div>
-                )}
-                {shownMoves.length > 0 && (
-                    <div className={styles.uploads}>
-                        <TransferPanel
-                            items={shownMoves}
-                            onCancel={transfers.queue.cancel}
-                            onRetry={retryMove}
-                            onCancelAll={transfers.queue.cancelAll}
-                            onClear={clearMoves}
-                        />
-                    </div>
-                )}
-                {choosing && (
-                    <ChooseBar
-                        count={count}
-                        selectedText={selectedText}
-                        note={limitNote}
-                        held={onChoose ? chooseHeld : undefined}
-                        chosenOpen={chosenOverlay}
-                        showOpener={!chosenEmpty}
-                        openerRef={openerRef}
-                        onOpenChosen={() => setChosenOverlay(true)}
-                        onChoose={onChoose && (() => !chooseHeld && handOver(choices))}
-                    />
-                )}
-            </div>
+            </DragContext>
             {choosing && (
                 <>
                     <Backdrop open={chosenOverlay && !docked && !chosenEmpty} className={mediaLayout.chosenBackdrop} onClick={closeChosen} />

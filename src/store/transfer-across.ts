@@ -285,7 +285,8 @@ export const transferAcross = async (
         }
 
         if (kind === "move" && remove) {
-            await remove([item.entry], { signal });
+            // One entry a call, so what went is known without the adapter saying.
+            await remove([item.entry], { signal, onEntryDone: () => {} });
         }
 
         onEntryDone(item.entry, went.made);

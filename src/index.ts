@@ -28,6 +28,7 @@ export type {
     AssetState,
     ConflictPolicy,
     ContentOptions,
+    DeleteOptions,
     ContextFolder,
     DownloadContent,
     DownloadOptions,

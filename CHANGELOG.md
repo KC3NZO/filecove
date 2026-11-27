@@ -2,6 +2,13 @@
 
 filecove follows [semantic versioning](https://semver.org). Below 1.0, a minor version (0.2.0) may change the API; a patch (0.1.1) never does.
 
+## Unreleased
+
+- `MediaManager`, while browsed: several selected as in a file manager (click, Ctrl or ⌘, Shift, Ctrl+A, a long-press on touch), a selection bar with Move to… and Delete for all of them, and dragging what's selected onto a group or a step of the path to move it there, by mouse or touch; `disableDrag` turns dragging off.
+- The adapter's `delete` is handed `onEntryDone` (`DeleteOptions`), to report each entry as it's deleted, so one refused partway says what went: the media manager names what's left, and both components try only that again. Code calling an adapter's `delete` itself passes it too.
+- `MediaManagerLocaleText` has the keys the media manager already showed from the file manager's text (`delete`, `deleteTitle`, `moveTitle`, `searchFailed`, the transfer panel's…), so a translation reaches them, and new ones (`mediaMoveTo`, `mediaMoveAllHere`, `mediaDeleteWarning`, `mediaNotDeleted`).
+- `fmClasses.mediaSelectionBar`; the media manager's options carry `data-dragged` and `data-drop-target`.
+
 ## 0.1.0 (2026-11-12)
 
 The first release.

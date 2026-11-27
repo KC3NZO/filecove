@@ -15,7 +15,7 @@ import Text from "../../ui/text";
 import { fmClasses } from "../../../styles/classes";
 import styles from "./delete-dialog.module.css";
 
-import type { EntryGroup, FileAdapter } from "../../../types";
+import type { EntryGroup, FileAdapter, FileEntry } from "../../../types";
 
 /** Entries of one folder to delete, with the adapter serving its section. */
 export interface DeleteGroup extends EntryGroup {
@@ -64,7 +64,8 @@ interface DeleteDialogProps {
  * takes entries sharing a folder, each through its own section's adapter. Deleting can't be undone,
  * so nothing is deleted without asking, not even the copies undoing a copy deletes, nor what's in
  * the trash as it's emptied. Anything the adapter rejects with is shown in the dialog, which stays
- * open to try again, with only the folders' entries not yet deleted.
+ * open to try again, with only the entries not yet deleted: the folders' not reached, and of the one it
+ * stopped at, those the adapter didn't report gone (`DeleteOptions.onEntryDone`).
  */
 const DeleteDialog = ({ open, request, onClose, onChanged, onDone }: DeleteDialogProps) => {
     const { groups: asked, emptiesTrash } = request;
@@ -80,8 +81,18 @@ const DeleteDialog = ({ open, request, onClose, onChanged, onDone }: DeleteDialo
     const [failure, setFailure] = useState<string | null>(null);
     const controller = useRef<AbortController | null>(null);
     const confirmRef = useRef<HTMLButtonElement>(null);
-    // The groups deleted so far.
-    const deleted = useRef<DeleteGroup[]>([]);
+    // The entries deleted so far, by their adapter's ids, as each is reported or its folder's call
+    // resolves, so a delete refused partway leaves only the rest to try again.
+    const gone = useRef(new Map<FileAdapter, Set<string>>());
+    const isGone = (adapter: FileAdapter, entry: FileEntry) => !!gone.current.get(adapter)?.has(entry.id);
+    // The groups as far as they went.
+    const goneOf = (given: DeleteGroup[]) =>
+        given
+            .map((group) => ({ ...group, entries: group.entries.filter((entry) => isGone(group.adapter, entry)) }))
+            .filter((group) => group.entries.length > 0);
+    const leftOf = (given: DeleteGroup[]) =>
+        given.flatMap((group) => group.entries.filter((entry) => !isGone(group.adapter, entry)));
+    const left = leftOf(groups);
 
     useEffect(() => () => controller.current?.abort(), []);
 
@@ -105,8 +116,10 @@ const DeleteDialog = ({ open, request, onClose, onChanged, onDone }: DeleteDialo
             refresh();
         }
 
-        if (deleted.current.length > 0) {
-            onDone({ ...request, groups: deleted.current });
+        const went = goneOf(groups);
+
+        if (went.length > 0) {
+            onDone({ ...request, groups: went });
         } else {
             onClose();
         }
@@ -143,21 +156,30 @@ const DeleteDialog = ({ open, request, onClose, onChanged, onDone }: DeleteDialo
         // an adapter that throws synchronously still ends up as a failure.
         const deleteGroups = async () => {
             const given = emptiesTrash ? await listTrash(current.signal) : groups;
-            const left = given.filter((group) => !deleted.current.includes(group) && group.entries.length > 0);
 
-            for (const group of left) {
+            for (const group of given) {
+                const { adapter } = group;
+                const done = gone.current.get(adapter) ?? new Set<string>();
+                const rest = group.entries.filter((entry) => !done.has(entry.id));
+
                 if (current.signal.aborted) {
                     return given;
                 }
 
-                if (!group.adapter.delete) {
+                if (rest.length === 0) {
+                    continue;
+                }
+
+                if (!adapter.delete) {
                     throw new Error("Not supported here.");
                 }
 
-                await group.adapter.delete(group.entries, { signal: current.signal });
+                gone.current.set(adapter, done);
+                // What the backend reports gone is, even after a cancel, as it can't be brought back.
+                await adapter.delete(rest, { signal: current.signal, onEntryDone: (entry) => done.add(entry.id) });
 
                 if (!current.signal.aborted) {
-                    deleted.current = [...deleted.current, group];
+                    rest.forEach((entry) => done.add(entry.id));
                 }
             }
 
@@ -185,14 +207,13 @@ const DeleteDialog = ({ open, request, onClose, onChanged, onDone }: DeleteDialo
                                 ? isolate(error.message)
                                 : emptiesTrash
                                   ? text.emptyTrashFailed
-                                  : text.deleteFailed(entries.length - groupedEntries(deleted.current).length),
+                                  : text.deleteFailed(leftOf(groups).length),
                         );
                     }
                 },
             );
     };
 
-    const hasFolders = entries.some((entry) => entry.kind === "folder");
     const [first] = asked;
     let title: string;
     let warning: string;
@@ -204,8 +225,11 @@ const DeleteDialog = ({ open, request, onClose, onChanged, onDone }: DeleteDialo
         title = text.undoCopyTitle(entries.length, isolate(entries[0].name));
         warning = text.undoCopyWarning(entries.length, isolate(folderOf(first.section, first.trail).name));
     } else {
-        title = text.deleteTitle(entries.length, isolate(entries[0].name));
-        warning = text.deleteWarning(entries.length, hasFolders);
+        // What's still to delete, once some went before a failure.
+        const asking = left.length > 0 ? left : entries;
+
+        title = text.deleteTitle(asking.length, isolate(asking[0].name));
+        warning = text.deleteWarning(asking.length, asking.some((entry) => entry.kind === "folder"));
     }
 
     return (

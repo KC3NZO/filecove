@@ -1,7 +1,9 @@
 import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode, Ref } from "react";
+import type { CSSProperties, DragEvent, KeyboardEvent, MouseEvent, ReactNode, Ref } from "react";
 
+import { useDropTarget } from "../../hooks/use-drop-target";
 import { useLocale } from "../../hooks/use-locale";
+import { useLongPress } from "../../hooks/use-long-press";
 import { useVirtualLines } from "../../hooks/use-virtual-lines";
 import { TILE_LAYOUTS } from "../../styles/media-layout";
 import { isRtl } from "../../utils/dom";
@@ -19,10 +21,12 @@ import UploadTile from "./upload-tile";
 
 import type {
     AssetHold,
+    DropTarget,
     FileAdapter,
     FileEntry,
     FileUploadItem,
     FolderRef,
+    HeldPress,
     MediaAssetDraw,
     MediaGridHandle,
     MediaKind,
@@ -66,6 +70,30 @@ interface MediaGridProps {
     /** Whether as many as may be are selected (`maxChoices`), so there's no room for the others. */
     full: boolean;
     multiple: boolean;
+    /**
+     * Whether what's selected is for acting on in place, while the media manager is browsing, as a file
+     * manager's selection is: a click selects one alone, Ctrl or ⌘ adds or takes one out, Shift selects a
+     * range, a group by its check or those keys, as a click goes in; Space adds or takes out, Shift and
+     * the arrows extend, Ctrl+A selects them all, Escape clears, and Delete or Backspace asks to delete.
+     * Otherwise it's what's picked, by `multiple`.
+     */
+    browsing?: boolean;
+    /** While browsing, a touch screen's selection mode, a long-press having started it: every tap adds or takes out. */
+    selecting?: boolean;
+    /** A long-press on an asset or group, by touch or pen, which a touch drag may go on from; none, none is taken. */
+    onLongPress?: (index: number, press: HeldPress) => void;
+    /** Whether what's shown can be dragged, to be dropped on a group or a step of the path. */
+    draggable?: boolean;
+    /** Starts a mouse drag from the asset or group pressed, by its index. */
+    onDragStart?: (index: number, event: DragEvent) => void;
+    /** The ids of what's being dragged, which fade. */
+    draggedIds?: ReadonlySet<string>;
+    /** A group as somewhere what's dragged could be dropped, by its index; without it, nothing in the grid takes drops. */
+    dropTargetOf?: (index: number) => DropTarget | undefined;
+    /** Delete on what's selected, while browsing. */
+    onDelete?: () => void;
+    /** Escape on what's selected, while browsing. */
+    onClearSelection?: () => void;
     status: "loading" | "ready" | "error";
     /** Whether the open level has anything at all, whatever the search leaves. */
     hasMedia: boolean;
@@ -163,6 +191,15 @@ const MediaGrid = ({
     groupChecks,
     full,
     multiple,
+    browsing = false,
+    selecting = false,
+    onLongPress,
+    draggable = false,
+    onDragStart,
+    draggedIds,
+    dropTargetOf,
+    onDelete,
+    onClearSelection,
     status,
     hasMedia,
     busy,
@@ -192,8 +229,19 @@ const MediaGrid = ({
     const [, setAsks] = useState(0);
     const tabStop = Math.min(focusIndex, Math.max(entries.length - 1, 0));
     const [shownAt] = useState(() => performance.now());
+    // Several are selected at once: those picked with `multiple`, and what's selected while browsing.
+    const several = multiple || browsing;
+    // The pointer of the latest press, as a tap in a touch screen's selection mode adds or takes out.
+    const pointerType = useRef("mouse");
+    // The asset or group a drag started from, while it's dragged: it stays rendered, as the drag ends on it.
+    const [grabbed, setGrabbed] = useState<string | null>(null);
+    const grabbedIndex =
+        grabbed !== null && draggedIds?.has(grabbed) ? entries.findIndex((entry) => entry.id === grabbed) : -1;
     // The asset with the Tab stop stays rendered however far the grid is scrolled, so it keeps it.
-    const { lines, settled, reveal } = useVirtualLines(entries.length, [entries.length > 0 ? tabStop : -1]);
+    const { lines, settled, reveal } = useVirtualLines(entries.length, [
+        entries.length > 0 ? tabStop : -1,
+        grabbedIndex,
+    ]);
     const setList = useCallback(
         (list: HTMLElement | null) => {
             listRef.current = list;
@@ -252,24 +300,30 @@ const MediaGrid = ({
 
             setFocusIndex(index);
 
-            if (entries[index]?.kind === "folder") {
+            // A tap in a touch screen's selection mode adds or takes out, a group too.
+            const tapping = browsing && selecting && pointerType.current !== "mouse";
+            const toggle = event.ctrlKey || event.metaKey || tapping;
+
+            // While browsing, a group is selected as an asset is with the keys held, and a click goes in.
+            if (entries[index]?.kind === "folder" && !(browsing && (toggle || event.shiftKey))) {
                 onEnterGroup(index);
             } else {
-                onPress(index, { toggle: event.ctrlKey || event.metaKey, range: event.shiftKey });
+                onPress(index, { toggle, range: event.shiftKey });
             }
         },
-        [shownAt, entries, onEnterGroup, onPress],
+        [shownAt, entries, browsing, selecting, onEnterGroup, onPress],
     );
 
-    // A group's own check, which selects it as a click selects an asset.
+    // A group's own check, which selects it as a click selects an asset, or while browsing adds or takes
+    // it out, as a check does.
     const handleCheck = useCallback(
         (index: number, event: MouseEvent) => {
             if (performance.now() - shownAt >= SETTLING) {
                 setFocusIndex(index);
-                onPress(index, { toggle: event.ctrlKey || event.metaKey, range: event.shiftKey });
+                onPress(index, { toggle: browsing || event.ctrlKey || event.metaKey, range: event.shiftKey });
             }
         },
-        [shownAt, onPress],
+        [shownAt, browsing, onPress],
     );
 
     const handleDoubleClick = useCallback(
@@ -303,7 +357,7 @@ const MediaGrid = ({
                 if (next >= 0 && next <= last) {
                     moveTo(next);
 
-                    if (event.shiftKey && multiple) {
+                    if (event.shiftKey && several) {
                         onPress(next, { toggle: false, range: true });
                     }
                 }
@@ -326,7 +380,24 @@ const MediaGrid = ({
                     return;
                 }
 
-                onPress(index, { toggle: multiple || event.ctrlKey || event.metaKey, range: event.shiftKey });
+                onPress(index, { toggle: several || event.ctrlKey || event.metaKey, range: event.shiftKey });
+
+                return;
+            }
+
+            // Backspace too, as a Mac keyboard's delete key is, which the selected column takes as well.
+            if (browsing && (event.key === "Delete" || event.key === "Backspace") && onDelete && selectedIds.size > 0) {
+                event.preventDefault();
+                onDelete();
+
+                return;
+            }
+
+            // Kept from an app's dialog around it while there's a selection to clear.
+            if (browsing && event.key === "Escape" && onClearSelection && selectedIds.size > 0) {
+                event.preventDefault();
+                event.stopPropagation();
+                onClearSelection();
 
                 return;
             }
@@ -343,13 +414,70 @@ const MediaGrid = ({
                 return;
             }
 
-            if (multiple && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+            if (several && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
                 event.preventDefault();
                 onSelectAll();
             }
         },
-        [entries, groupChecks, multiple, lines.columns, moveTo, onPress, onActivate, onLevelUp, onOpen, onSelectAll],
+        [
+            entries,
+            groupChecks,
+            several,
+            browsing,
+            selectedIds,
+            lines.columns,
+            moveTo,
+            onPress,
+            onActivate,
+            onLevelUp,
+            onOpen,
+            onSelectAll,
+            onDelete,
+            onClearSelection,
+        ],
     );
+
+    // The asset or group an event happened on, by its index.
+    const indexAt = (event: { target: EventTarget }) => {
+        const option = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-index]") : null;
+
+        return option ? Number(option.dataset.index) : -1;
+    };
+
+    // A group takes what's dragged onto it, by the frame's rules; a drag resting on one goes in, whether
+    // it takes it or not, but for one being dragged, whose insides what's dragged can't go into. Files
+    // dragged in from outside go in the same way, to be dropped in the group they open.
+    const drop = useDropTarget({
+        targetsAt: (event) => {
+            const target = dropTargetOf?.(indexAt(event));
+
+            return target ? [target] : [];
+        },
+        onHold: (key) => {
+            const index = entries.findIndex((entry) => entry.id === key);
+
+            if (index !== -1 && entries[index].kind === "folder" && !draggedIds?.has(key)) {
+                onEnterGroup(index);
+            }
+        },
+    });
+
+    // A long-press on one, by touch or pen, which the frame takes to add it to what's selected and to
+    // drag what's selected as the finger moves on.
+    const longPress = useLongPress({
+        onLongPress: (id, press) => {
+            const index = Number(id);
+
+            setFocusIndex(index);
+
+            if (entries[index]) {
+                setGrabbed(entries[index].id);
+            }
+
+            onLongPress?.(index, press);
+        },
+        itemAt: (target) => target.closest<HTMLElement>("[data-index]")?.dataset.index,
+    });
 
     if (status === "error") {
         const Failed = slots.error;
@@ -434,12 +562,39 @@ const MediaGrid = ({
                     ref={setList}
                     role="listbox"
                     aria-label={label}
-                    aria-multiselectable={multiple}
+                    aria-multiselectable={several}
                     aria-busy={busy}
                     data-trails={trailed}
                     data-holds={held}
+                    data-browsing={browsing}
+                    data-selecting={selecting}
                     className={row ? styles.rowListbox : styles.tileListbox}
                     style={{ height: lines.height, "--tile-min": row ? undefined : TILE_MIN[kind] } as CSSProperties}
+                    onPointerDownCapture={(event) => {
+                        pointerType.current = event.pointerType;
+                    }}
+                    onPointerDown={onLongPress ? longPress.onPointerDown : undefined}
+                    onClickCapture={onLongPress ? longPress.onClickCapture : undefined}
+                    // A long-press by touch is the grid's, so neither the browser's menu nor its callout opens.
+                    onContextMenuCapture={(event) => {
+                        if (onLongPress && pointerType.current !== "mouse") {
+                            event.preventDefault();
+                            event.stopPropagation();
+                        }
+                    }}
+                    onDragStart={(event) => {
+                        const index = indexAt(event);
+
+                        if (!onDragStart || index === -1) {
+                            event.preventDefault();
+
+                            return;
+                        }
+
+                        setGrabbed(entries[index]?.id ?? null);
+                        onDragStart(index, event);
+                    }}
+                    {...(dropTargetOf && drop.handlers)}
                 >
                     {lines.indexes.map((index) => {
                         const entry = entries[index];
@@ -461,6 +616,10 @@ const MediaGrid = ({
                                 trail={trails?.get(entry.id)}
                                 limited={full && !selectedIds.has(entry.id) && entry.kind !== "folder"}
                                 checkable={!!groupChecks?.has(entry.id)}
+                                browsing={browsing}
+                                draggable={draggable}
+                                dragged={!!draggedIds?.has(entry.id)}
+                                dropTarget={drop.dropKey === entry.id}
                                 focused={index === tabStop}
                                 draw={drawAsset}
                                 drawGroup={drawGroup}

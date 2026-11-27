@@ -326,3 +326,43 @@
         opacity: 1;
     }
 }
+
+/*
+ * While browsing, a group's check shows only as the pointer is over it or the focus is on it, while it's
+ * selected, and in a touch screen's selection mode, as every group can be selected there and a check on
+ * each would crowd the grid.
+ */
+[data-browsing="true"] > [role="option"] > :is(.tileGroupCheck, .rowGroupCheck) {
+    opacity: 0;
+}
+
+[data-browsing="true"] > [role="option"]:is(:hover, :focus-visible, [aria-selected="true"]) > :is(.tileGroupCheck, .rowGroupCheck),
+[data-selecting="true"] > [role="option"] > :is(.tileGroupCheck, .rowGroupCheck) {
+    opacity: 1;
+}
+
+@media (forced-colors: active) {
+    [data-browsing="true"] > [role="option"] > :is(.tileGroupCheck, .rowGroupCheck) {
+        opacity: 1;
+    }
+}
+
+/*
+ * In a touch screen's selection mode, every asset not selected shows its check empty, as a ring, so it's
+ * plain that a tap adds it.
+ */
+[data-selecting="true"] > [role="option"]:not([aria-selected="true"]) > .tileCheck {
+    display: flex;
+    background-color: var(--_fm-surface);
+    color: transparent;
+    outline: 2px solid var(--_fm-text-secondary);
+    outline-offset: -2px;
+}
+
+[data-selecting="true"] > [role="option"]:not([aria-selected="true"]) > .rowCheck {
+    visibility: visible;
+    background-color: transparent;
+    color: transparent;
+    outline: 2px solid var(--_fm-text-secondary);
+    outline-offset: -2px;
+}

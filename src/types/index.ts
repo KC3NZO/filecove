@@ -6,6 +6,7 @@ export type {
     AssetState,
     ConflictPolicy,
     ContentOptions,
+    DeleteOptions,
     DownloadContent,
     DownloadOptions,
     EntriesInFolder,

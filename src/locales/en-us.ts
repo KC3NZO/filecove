@@ -546,6 +546,28 @@ export const enUS: LocaleText = {
     mediaMoveHere: "Move here",
     mediaMoveNoGroups: "No groups in here",
     mediaMoveAlreadyHere: "It's here already.",
+    mediaMoveAllHere: "They're all here already.",
+    mediaDeleteWarning: (count, hasGroups) => {
+        if (!hasGroups) {
+            return "This can't be undone.";
+        }
+
+        return count === 1
+            ? "Everything in it is deleted too. This can't be undone."
+            : "Groups are deleted with everything in them. This can't be undone.";
+    },
+    mediaMoveTo: "Move to…",
+    mediaNotDeleted: (names, count) => {
+        const quoted = names.map((name) => `“${name}”`);
+        const listed =
+            quoted.length < 2 ? quoted.join("") : `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]}`;
+
+        if (count > names.length) {
+            return `${quoted.join(", ")} and ${count - names.length} more weren't deleted.`;
+        }
+
+        return `${listed} ${count === 1 ? "wasn't" : "weren't"} deleted.`;
+    },
     mediaMoveNoGroupsHere: "A group can't go here.",
     mediaMoveRefusedHere: "Nothing can be moved here.",
     mediaSelected: (count) => (count === 1 ? "1 selected" : `${count} selected`),

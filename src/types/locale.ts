@@ -810,14 +810,27 @@ export interface MediaManagerLocaleText
     extends
         PropertiesLocaleText,
         UploadLocaleText,
+        TransferLocaleText,
         Pick<
             FileManagerLocaleText,
             | "loading"
             | "cancel"
             | "close"
             | "tryAgain"
+            | "create"
+            | "delete"
+            | "deleteTitle"
+            | "deleteFailed"
+            | "deleteDone"
+            | "moveTitle"
+            | "moveDone"
+            | "movePartlyDone"
+            | "moveFailedNotice"
+            | "selectAll"
+            | "selectionActions"
             | "search"
             | "searchIn"
+            | "searchFailed"
             | "clearSearch"
             | "closeSearch"
             | "searchResultCount"
@@ -895,6 +908,20 @@ export interface MediaManagerLocaleText
     mediaMoveNoGroups: string;
     /** Why Move here is held back: it's in this level already. */
     mediaMoveAlreadyHere: string;
+    /**
+     * Under the question before deleting, in the asset view or for what's selected: that it can't be
+     * undone, and that a group goes with everything in it, when there's one among them.
+     */
+    mediaDeleteWarning: (count: number, hasGroups: boolean) => string;
+    /** Why Move here is held back for several: every one of them is in this level already. */
+    mediaMoveAllHere: string;
+    /** The selection bar's button choosing where what's selected goes, opening the move step. */
+    mediaMoveTo: string;
+    /**
+     * Under the backend's message, when a delete of several was refused partway: those that weren't
+     * deleted, the first three of them by name, isolated, and how many there are in all.
+     */
+    mediaNotDeleted: (names: readonly string[], count: number) => string;
     /** Why Move here is held back: the library says no group can be in this level (`createGroups`). */
     mediaMoveNoGroupsHere: string;
     /** Why Move here is held back: the backend says this level can't be written to. */

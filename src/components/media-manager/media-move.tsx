@@ -18,26 +18,34 @@ import MediaStep, { StepSend } from "./media-step";
 import type { FileEntry, MediaSection } from "../../types";
 
 interface MediaMoveProps {
-    /** The asset or group being moved. */
-    entry: FileEntry;
+    /** What's being moved: the asset or group shown, or what's selected. */
+    entries: readonly FileEntry[];
     section: MediaSection;
-    /** The groups it's in now, from the library's root, where the way through starts. */
+    /** The groups the way through starts from, from the library's root: where the one shown is, or the level open. */
     from: readonly FileEntry[];
+    /**
+     * The levels they're in now, by their ids, the library's root by its own, so Move here is held back
+     * where every one of them is already; a search may have found them in several.
+     */
+    sources: ReadonlySet<string>;
     /** Those on their way somewhere already, which can't be gone into. */
     movingIds: ReadonlySet<string>;
+    /** What going back from it is named: back to the asset shown, or to the library. */
+    backLabel: string;
     onCancel: () => void;
-    /** Moves it into the level with these groups open. */
+    /** Moves them into the level with these groups open. */
     onMove: (to: readonly FileEntry[]) => void;
 }
 
 /**
- * Where an asset or group goes, a step in the library's place: a level at a time through its library's
- * groups, as they're only ever listed so, from where it is now, a group never being offered to itself,
- * so nothing goes inside itself. It stays in its library, as what a library holds is one kind. Move
- * here is held back where it already is, where the listing or the group says nothing can be written,
- * and for a group, where the library's `createGroups` says none can be. The backend has the final say.
+ * Where an asset or group goes, or several, a step in the library's place: a level at a time through its
+ * library's groups, as they're only ever listed so, from where they are now, a group being moved never
+ * offered, so nothing goes inside itself. They stay in their library, as what a library holds is one
+ * kind. Move here is held back where they all are already, where the listing or the group says nothing
+ * can be written, and with a group among them, where the library's `createGroups` says none can be. The
+ * backend has the final say.
  */
-const MediaMove = ({ entry, section, from, movingIds, onCancel, onMove }: MediaMoveProps) => {
+const MediaMove = ({ entries, section, from, sources, movingIds, backLabel, onCancel, onMove }: MediaMoveProps) => {
     const { text, compareNames } = useLocale();
     const noteId = useId();
     const [trail, setTrail] = useState(from);
@@ -48,15 +56,16 @@ const MediaMove = ({ entry, section, from, movingIds, onCancel, onMove }: MediaM
     const shownRef = useRef(here);
     const levelName = parent?.name ?? section.label;
 
+    const movedIds = useMemo(() => new Set(entries.map(({ id }) => id)), [entries]);
     const groups = useMemo(
         () =>
             (state?.entries ?? [])
                 .filter(
                     (each) =>
-                        each.kind === "folder" && !isHidden(each) && each.id !== entry.id && !movingIds.has(each.id),
+                        each.kind === "folder" && !isHidden(each) && !movedIds.has(each.id) && !movingIds.has(each.id),
                 )
                 .sort((a, b) => compareNames(a.name, b.name)),
-        [state?.entries, entry.id, movingIds, compareNames],
+        [state?.entries, movedIds, movingIds, compareNames],
     );
 
     // The rows it was gone in by have gone, so the level takes the focus, read out by where it is.
@@ -68,19 +77,20 @@ const MediaMove = ({ entry, section, from, movingIds, onCancel, onMove }: MediaM
     }, [here]);
 
     const refusal =
-        here === (from.at(-1)?.id ?? section.rootId)
-            ? text.mediaMoveAlreadyHere
-            : entry.kind === "folder" && !(groupRule(section, parent ?? null) ?? true)
+        sources.size === 1 && sources.has(here)
+            ? entries.length === 1
+                ? text.mediaMoveAlreadyHere
+                : text.mediaMoveAllHere
+            : entries.some((entry) => entry.kind === "folder") && !(groupRule(section, parent ?? null) ?? true)
               ? text.mediaMoveNoGroupsHere
               : state && !allows("write", state.permissions, parent?.permissions)
                 ? text.mediaMoveRefusedHere
                 : undefined;
-    const name = isolate(entry.name);
 
     return (
         <MediaStep
-            title={text.moveTitle(1, name)}
-            backLabel={text.mediaBackToAsset(name)}
+            title={text.moveTitle(entries.length, entries.length > 0 ? isolate(entries[0].name) : "")}
+            backLabel={backLabel}
             onBack={onCancel}
             note={refusal}
             noteId={noteId}

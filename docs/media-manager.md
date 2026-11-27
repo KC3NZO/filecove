@@ -65,6 +65,18 @@ Each `MediaChoice` has the `asset` as listed (`meta` and all), its `section`, th
 - **`canSelect(asset, section, choices, trail)`** is your rule beside what's picked, returning `true`, `false` or why not: "one video at most". A library's own **`selectable(entry)`** is for rules of its backend, "licence expired". An asset has to pass both.
 - **`defaultValue`** starts from an existing pick, such as a carousel being edited; **`value`** and **`onChange`** keep it in your state, for a field in your own form saved by your own button. Without `onChoose`, there's no Choose button.
 
+## Managing several at once
+
+While it's only browsed, as a library screen of your app is, what's selected is for acting on in place, as in a file manager:
+
+- **Selecting**: a click selects one, Ctrl or ⌘ adds or takes one out, Shift selects a range, Ctrl+A selects all that's shown, and Escape clears. A click still goes into a group, so a group is selected with those keys, or by the check it shows as the pointer is over it. On a touch screen, a long-press starts selecting, and every tap then adds or takes out.
+- **The selection bar** at the library's foot says how many, with Select all, **Move to…** (the adapter's `move`, the library's levels to pick from) and **Delete** (the adapter's `delete`, asked about first, in place). Delete or Backspace asks too. Each shows only when every item selected allows it.
+- **Dragging** what's selected, or the item grabbed, onto a group, or onto a step of the path above, moves it there; a drag resting on a group goes into it. On a touch screen, it's a long-press and moving on. Pass **`disableDrag`** to turn dragging off, leaving Move to….
+- What's selected is the level's: going elsewhere clears it. Your header `actions` get it as `choices`.
+- When your backend refuses some of a delete, report what went with `onEntryDone` and reject saying why (see [the adapter's `delete`](adapter.md#delete)): what went is gone at once, the rest are named under your message, and Delete tries only them again.
+
+While the media manager takes picks, the selection is what's picked, and moving and deleting stay one at a time, in an asset's view.
+
 ## Groups
 
 A library can hold groups inside each other, as your backend keeps them: collections, albums, series, seasons. A group is an entry of `kind: "folder"`, listed with `list` one level at a time, so groups need nothing new in the adapter; a library listing no folders is flat.

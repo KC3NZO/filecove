@@ -509,10 +509,11 @@ const MediaAsset = ({
             {deletable && confirmingDelete && (
                 <AssetDelete
                     key={entry.id}
-                    entry={entry}
+                    groups={[[entry]]}
                     adapter={adapter}
                     onCancel={cancelDelete}
-                    onDeleted={onDeleted}
+                    // Gone once the adapter reports it, even should it then refuse the call.
+                    onDeleted={(went) => went.length > 0 && onDeleted()}
                     onLeft={onDeleteLeft}
                 />
             )}
