@@ -151,6 +151,7 @@ export type {
     TrashResult,
     UndoChange,
     UploadOptions,
+    UploadResult,
     ViewMode,
     ViewZoom,
 } from "./types";

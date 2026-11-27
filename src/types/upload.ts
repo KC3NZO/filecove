@@ -1,6 +1,6 @@
 // Internal to the package, not exported from the package entry.
 
-import type { ConflictPolicy, FileAdapter } from "./adapter";
+import type { ConflictPolicy, FileAdapter, FileEntry } from "./adapter";
 import type { FolderRef } from "./section";
 
 /**
@@ -36,6 +36,15 @@ interface UploadBase {
 export interface FileUploadItem extends UploadBase {
     kind: "file";
     file: File;
+    /** Its entry once sent, when the adapter's `upload` resolved with it. */
+    entry?: FileEntry;
+    /** The backend already had the file, and handed that back (`UploadResult.existing`). */
+    existing?: boolean;
+    /**
+     * The folders holding `entry`, outermost first, when the adapter said it isn't in `folder`
+     * (`UploadResult.trail`), as it gave them: from a root or from above it.
+     */
+    trail?: readonly FolderRef[];
 }
 
 /** Something in a folder uploaded that failed: a file, or a folder with everything in it. */
@@ -123,4 +132,18 @@ export interface MediaUploadCheck {
     /** Folders, which a library, listed flat, doesn't take. */
     folders: FolderSource[];
     misnamed: RefusedName[];
+}
+
+/**
+ * Where a file uploaded into a media library's level is, when its adapter said more than its entry
+ * (`UploadResult`): that the backend had it already, or put it in another group than that level.
+ */
+export interface UploadPlace {
+    entry: FileEntry;
+    /** The groups holding it, from its library's root, outermost first. */
+    among: readonly FileEntry[];
+    /** The backend had it already (`UploadResult.existing`). */
+    existing: boolean;
+    /** It isn't in the level it was uploaded into. */
+    elsewhere: boolean;
 }

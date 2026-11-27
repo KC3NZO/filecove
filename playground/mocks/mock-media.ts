@@ -1,4 +1,4 @@
-import { manyMedia, push } from "../options";
+import { dedupe, manyMedia, push } from "../options";
 import { childId, createMockAdapter, file, folder } from "./mock-adapter";
 import { pictureAt, shrink, thumbnailSource } from "./mock-content";
 
@@ -10,6 +10,7 @@ import type {
     FileContent,
     FileEntry,
     PropertyValues,
+    UploadOptions,
 } from "../../src";
 import type { MockNode } from "./mock-adapter";
 
@@ -858,7 +859,8 @@ const mediaBackend = (adapter: FileAdapter, readOnly = false): FileAdapter => ({
     // backend acts on it: a video streamed or not, in the qualities chosen, a picture turned into
     // another format.
     upload: async (file, folderId, options) => {
-        const entry = await adapter.upload?.(file, folderId, options);
+        const sent = await adapter.upload?.(file, folderId, options);
+        const entry = sent && ("entry" in sent ? sent.entry : sent);
 
         if (entry) {
             uploads.set(entry.id, { values: options.values ?? {}, at: Date.now() });
@@ -1100,6 +1102,15 @@ const usedBy = (entry: FileEntry) => {
     return undefined;
 };
 
+/** What this site's backend has stored, by the SHA-256 of its bytes, for `?dedupe`: the asset's id. */
+const checksums = new Map<string, string>();
+
+const checksumOf = async (file: File) => {
+    const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+
+    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+};
+
 const withMedia = (adapter: FileAdapter, readOnly = false): FileAdapter => {
     const backend = mediaBackend(adapter, readOnly);
     const keyOf = (entry: FileEntry) => `${readOnly}:${entry.id}`;
@@ -1111,13 +1122,89 @@ const withMedia = (adapter: FileAdapter, readOnly = false): FileAdapter => {
         return typeof name === "string" ? { ...entry, name } : entry;
     };
 
+    const list: FileAdapter["list"] = (folderId, options) =>
+        backend.list(folderId, options).then((result) => ({ ...result, entries: result.entries.map(named) }));
+
+    // An entry of a folder as listed now, through every page, or nothing once it's gone.
+    const listedIn = async (folderId: string, id: string, signal: AbortSignal) => {
+        let cursor: string | undefined;
+
+        do {
+            const page = await list(folderId, { signal, cursor });
+            const found = page.entries.find((entry) => entry.id === id);
+
+            if (found) {
+                return found;
+            }
+
+            cursor = page.nextCursor;
+        } while (cursor !== undefined);
+
+        return undefined;
+    };
+
+    // An asset this backend has, as listed now, with what holds it from the top of its kind's tree, its
+    // root first, as a backend handing over all of a thing's parents would, which the media manager
+    // reads from below the library's root. Nothing once it's gone, or was moved, as ids here are paths.
+    const locate = async (id: string, signal: AbortSignal) => {
+        const root = Object.keys(siteRoots).find((each) => id.startsWith(`${each}/`));
+
+        if (!root) {
+            return undefined;
+        }
+
+        const names = id.slice(root.length + 1).split("/");
+        const trail: FileEntry[] = [];
+        let folderId = root;
+
+        for (const name of names.slice(0, -1)) {
+            const group = await listedIn(folderId, childId(folderId, name), signal);
+
+            if (!group) {
+                return undefined;
+            }
+
+            trail.push(group);
+            folderId = group.id;
+        }
+
+        const entry = await listedIn(folderId, id, signal);
+
+        return entry && { entry, trail: [{ id: root, name: root.slice(1) }, ...trail] };
+    };
+
     const namedState = (state: AssetState): AssetState =>
         state.status === "ready" && state.entry ? { ...state, entry: named(state.entry) } : state;
 
     return {
         ...backend,
-        list: (folderId, options) =>
-            backend.list(folderId, options).then((result) => ({ ...result, entries: result.entries.map(named) })),
+        list,
+        // With `?dedupe`, a file it already has, found by its bytes' checksum wherever it is, is handed
+        // back with where it is, rather than stored again, as a shop's backend may do.
+        ...(dedupe &&
+            !readOnly &&
+            backend.upload && {
+                upload: async (file: File, folderId: string, options: UploadOptions) => {
+                    const sum = await checksumOf(file);
+                    const had = checksums.get(sum);
+                    const found = had === undefined ? undefined : await locate(had, options.signal);
+
+                    if (found) {
+                        options.onProgress(file.size, file.size);
+
+                        return { entry: found.entry, existing: true, trail: found.trail };
+                    }
+
+                    const sent = await backend.upload?.(file, folderId, options);
+                    const entry = sent && ("entry" in sent ? sent.entry : sent);
+
+                    if (entry) {
+                        checksums.set(sum, entry.id);
+                    }
+
+                    return sent;
+                },
+            }),
         // Found by the names the tree has, as this mock walks it, shown by those saved since.
         search: (rootId, query, options) =>
             backend.search?.(rootId, query, options).then((result) => ({

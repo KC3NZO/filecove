@@ -341,6 +341,34 @@ export interface TrashResult {
     entries: FileEntry[];
 }
 
+/**
+ * What `upload` may resolve with in place of the file's entry, to say more of where it went: that
+ * the backend already had the file, as one matching uploads by checksum does, or that it put it in
+ * another folder than the one it was uploaded into. An object rather than more arguments, so fields
+ * can be added later without a breaking change.
+ */
+export interface UploadResult {
+    /** The file's entry as it now is, or the entry the backend already had in its place. */
+    entry: FileEntry;
+    /**
+     * The backend already had this file and hands that back rather than storing it again. The media
+     * manager says so, "“front.jpg” is already in the library", and selects it while picking, as an
+     * upload is; the upload panel's row says "Already there". Leave it out for a file stored anew.
+     */
+    existing?: boolean;
+    /**
+     * The folders holding `entry`, outermost first, when it isn't in the folder it was uploaded into:
+     * from the library's or section's root down, not counting the root, as `SearchMatch.trail` has
+     * them, or from higher up, such as the top of the backend, in which case the media manager reads
+     * it from below the library's root, wherever that is in it. Empty for an entry right in the root.
+     * Leave it out when the entry is in the folder it was uploaded into. The media manager says where
+     * it is and offers to show it there; give whole `FileEntry`s where a library's `groupHeader` or
+     * `groupForm` reads more of a group. An asset in another library, below another root, can't be
+     * shown from this one: store it again, or reject with a message saying where it is.
+     */
+    trail?: FolderRef[];
+}
+
 /** Passed to `upload`. */
 export interface UploadOptions extends OperationOptions {
     /**
@@ -672,11 +700,14 @@ export interface FileAdapter {
      * serves, one after another, read through that adapter's `content`. Resolve with the file's
      * entry as it now is, so the file manager can show where it went, even when it was kept under
      * another name beside one of the same name, and undo a copy from another adapter; without it,
-     * the file is found by its name, which a file kept both no longer has. Without `upload`, the
-     * file manager has no way to upload, nor to take entries from another adapter. Reject with an
-     * `Error` to show its message beside the file, e.g. when it's too large or not allowed.
+     * the file is found by its name, which a file kept both no longer has. Resolve with an
+     * `UploadResult` instead to say the backend already had the file and hands that back, or put it
+     * in another folder: the media manager then says so and points to it, rather than waiting for it
+     * where it was uploaded. Without `upload`, the file manager has no way to upload, nor to take
+     * entries from another adapter. Reject with an `Error` to show its message beside the file, e.g.
+     * when it's too large or not allowed.
      */
-    upload?(file: File, folderId: string, options: UploadOptions): Promise<FileEntry | void>;
+    upload?(file: File, folderId: string, options: UploadOptions): Promise<FileEntry | UploadResult | void>;
     /**
      * Says where a file's contents are, for the preview or to download it (`purpose`): a URL to load
      * them from, or the bytes. For the preview, a URL is used as it is, in an `<img>`, `<video>`,

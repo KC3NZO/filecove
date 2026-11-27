@@ -10,7 +10,7 @@ upload?(file: File, folderId: string, options: {
     conflict: "replace" | "keepBoth" | "skip";
     onProgress: (loaded: number, total: number) => void;
     values?: Readonly<Record<string, unknown>>; // a media library's upload form; never set by FileManager
-}): Promise<FileEntry | void>;
+}): Promise<FileEntry | UploadResult | void>;
 ```
 
 **One file per call.** The file manager decides how many run at once (3 by default, `limits.uploads`), so each file has its own progress, error and cancel. How the bytes travel (a form post, S3 multipart, tus, chunks) is your adapter's business.
@@ -52,6 +52,7 @@ upload(file, folderId, { signal, conflict, onProgress }) {
 ```
 
 - **Resolve with the file's entry** as it now is. That's how the file manager finds and highlights it, even when it was kept under another name beside one of the same name, and how a copy from another backend can be undone. Resolving with nothing works, but then a file kept under another name isn't found.
+- **Or with an `UploadResult`**, `{ entry, existing?, trail? }`, when the backend already had the file and hands that back (`existing: true`), or put it in another folder (`trail`, the folders holding it). The upload panel's row then says "Already there" and where it is, and the media manager says so and points to it (see [A file the backend already has](media-manager.md#a-file-the-backend-already-has)). The file manager doesn't offer "Show in folder" for a file in another folder, and a copy from another backend that lands on a file the backend already had can't be undone, as undoing it would delete that file.
 - **`conflict`**: the file manager checks the folder's listing first and asks the user about clashing names (Keep both, Replace, Skip). Skipped files aren't sent at all. What it passes is what to do with a clash it didn't see.
 - **Reject with an `Error`** to show its message in the file's row, e.g. "This file is larger than 2 GB."
 - **`onProgress`** is optional to call; without it, the row shows the file as uploading with no figure.

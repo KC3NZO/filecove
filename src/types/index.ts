@@ -37,6 +37,7 @@ export type {
     TrashInfo,
     TrashResult,
     UploadOptions,
+    UploadResult,
 } from "./adapter";
 export type { AdapterIds, Clipboard, ClipboardLookup, ClipboardPart } from "./clipboard";
 export type { DownloadItem, DownloadStatus, PreparedDownload } from "./download";
@@ -192,6 +193,7 @@ export type {
     RefusedName,
     UploadFailure,
     UploadItem,
+    UploadPlace,
     UploadStatus,
 } from "./upload";
 export type {

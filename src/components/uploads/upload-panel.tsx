@@ -34,6 +34,12 @@ interface UploadPanelProps {
      */
     onShow?: (item: UploadItem) => void;
     canShow?: (item: UploadItem) => boolean;
+    /**
+     * Where a finished file is, as the host words it, when its adapter said it isn't in the folder it
+     * went into (`FileUploadItem.trail`), such as a media library's groups from its root; the last
+     * of the trail's folders, or nothing for an empty trail, without it.
+     */
+    placeOf?: (item: FileUploadItem) => string | undefined;
     /** Cancels every upload waiting or under way. */
     onCancelAll: () => void;
     /** Forgets every upload that has ended. */
@@ -46,6 +52,7 @@ interface UploadRowProps {
     onRetry: (id: number) => void;
     /** Shows the finished upload in its folder; missing when it can't be. */
     onShow?: (item: UploadItem) => void;
+    placeOf?: (item: FileUploadItem) => string | undefined;
 }
 
 const isActive = (item: UploadItem) => item.status === "queued" || item.status === "uploading";
@@ -172,7 +179,13 @@ const FailureList = ({ item, id }: { item: FolderUploadItem; id: string }) => {
     );
 };
 
-const describeFile = ({ file, folder, status, progress, error }: FileUploadItem, { text, formatSize }: Locale) => {
+const describeFile = (
+    item: FileUploadItem,
+    { text, formatSize }: Locale,
+    placeOf: UploadPanelProps["placeOf"],
+) => {
+    const { file, folder, status, progress, error } = item;
+
     switch (status) {
         case "queued":
             return joinIsolated([text.uploadQueued, folder.name]);
@@ -185,8 +198,13 @@ const describeFile = ({ file, folder, status, progress, error }: FileUploadItem,
 
             return joinIsolated([text.uploadProgress(isolate(sent), isolate(formatSize(file.size))), folder.name]);
         }
-        case "done":
-            return joinIsolated([formatSize(file.size), folder.name]);
+        case "done": {
+            // Where it is, which the adapter may say isn't where it went, as for what it already had.
+            const place = item.trail ? (placeOf?.(item) ?? item.trail.at(-1)?.name) : folder.name;
+            const done = item.existing ? text.uploadAlreadyThere : formatSize(file.size);
+
+            return joinIsolated(place === undefined ? [done] : [done, place]);
+        }
         case "cancelled":
             return joinIsolated([text.uploadCancelled, folder.name]);
         case "failed":
@@ -194,7 +212,7 @@ const describeFile = ({ file, folder, status, progress, error }: FileUploadItem,
     }
 };
 
-const UploadRow = ({ item, onCancel, onRetry, onShow }: UploadRowProps) => {
+const UploadRow = ({ item, onCancel, onRetry, onShow, placeOf }: UploadRowProps) => {
     const { id, status, progress } = item;
     const name = item.kind === "file" ? item.file.name : item.name;
     const failures = item.kind === "folder" ? item.failures : [];
@@ -254,7 +272,7 @@ const UploadRow = ({ item, onCancel, onRetry, onShow }: UploadRowProps) => {
                         />
                     )}
                     <Text variant="caption" color={status === "failed" ? "error" : "secondary"} noWrap>
-                        {item.kind === "file" ? describeFile(item, locale) : describeFolder(item, locale)}
+                        {item.kind === "file" ? describeFile(item, locale, placeOf) : describeFolder(item, locale)}
                     </Text>
                 </div>
                 {failures.length > 0 && (
@@ -290,7 +308,16 @@ const UploadRow = ({ item, onCancel, onRetry, onShow }: UploadRowProps) => {
  * button cancels whatever is still uploading, which stays listed to try again, and once nothing
  * is, forgets the list.
  */
-const UploadPanel = ({ items, onCancel, onRetry, onShow, canShow, onCancelAll, onClear }: UploadPanelProps) => {
+const UploadPanel = ({
+    items,
+    onCancel,
+    onRetry,
+    onShow,
+    canShow,
+    placeOf,
+    onCancelAll,
+    onClear,
+}: UploadPanelProps) => {
     const [expanded, setExpanded] = useState(true);
     const { text, formatSize } = useLocale();
     const { count, busy, size, sent, measured } = summarize(items);
@@ -370,6 +397,7 @@ const UploadPanel = ({ items, onCancel, onRetry, onShow, canShow, onCancelAll, o
                             onCancel={onCancel}
                             onRetry={onRetry}
                             onShow={onShow && (!canShow || canShow(item)) ? onShow : undefined}
+                            placeOf={placeOf}
                         />
                     ))}
                 </ul>

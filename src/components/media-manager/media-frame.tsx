@@ -41,6 +41,8 @@ import {
     mediaToolbarGroups,
     NO_GROUP_PICKS,
     pickFormOf,
+    uploadPlaceName,
+    uploadPlaceOf,
     withState,
     workOf,
 } from "../../utils/media";
@@ -115,6 +117,8 @@ import type {
     PropertyErrorKeyParams,
     ToolbarGroup,
     TransferItem,
+    UploadItem,
+    UploadPlace,
 } from "../../types";
 
 export interface MediaFrameProps {
@@ -307,21 +311,29 @@ interface MovePlace {
     trail: readonly FileEntry[];
 }
 
-/** Where an upload went: its library, and the root or group in it. */
+/** Where an upload went: its library, and the root or group in it, with the groups on the way there. */
 interface UploadLevel {
     sectionId: string;
     folderId: string;
+    trail: readonly FileEntry[];
+    /**
+     * Where it is, once done, when its adapter said more than its entry: that the backend had it
+     * already, or put it in another group.
+     */
+    placed?: UploadPlace;
 }
 
 /**
  * A file just uploaded into a library, by its entry's id, waiting to be listed there: until it is,
- * its tile stands in for it, and while the app takes a choice, it's then selected.
+ * its tile stands in for it, and while the app takes a choice, it's then selected. One the adapter
+ * said is in another group (`placed`) isn't waited for, as that level's listing has it.
  */
 interface Arrival {
     key: number;
     uploadId: number;
     sectionId: string;
     entryId: string;
+    placed?: UploadPlace;
 }
 
 const NO_ENTRIES: FileEntry[] = [];
@@ -1157,7 +1169,12 @@ const MediaFrame = ({
     // Those of `assets` that can join `picked`, in their order, each asked with those before it, and
     // whether the limit left some out, which is said, as no tile says it.
     const fitting = useCallback(
-        (assets: readonly FileEntry[], from: MediaSection, picked: readonly MediaChoice[]) => {
+        (
+            assets: readonly FileEntry[],
+            from: MediaSection,
+            picked: readonly MediaChoice[],
+            amongOf?: ReadonlyMap<string, readonly FileEntry[]>,
+        ) => {
             const growing = [...picked];
             const fit: FileEntry[] = [];
 
@@ -1166,7 +1183,7 @@ const MediaFrame = ({
                     return { fit, cut: true };
                 }
 
-                const among = placeOf(asset.id);
+                const among = amongOf?.get(asset.id) ?? placeOf(asset.id);
 
                 if (!refusalOf(asset, from, growing, among)) {
                     fit.push(asset);
@@ -1868,6 +1885,23 @@ const MediaFrame = ({
         [sectionsById, leaveFor, rememberedTrail, librariesOpen, closeLibraries],
     );
 
+    // An asset shown in its library's place among the groups it's in, with what was over the library
+    // gone and the overlay closing so it shows.
+    const showAt = useCallback(
+        (target: MediaSection, entry: FileEntry, among: readonly FileEntry[]) => {
+            goTo({ sectionId: target.id, trail: among });
+            stopSearching();
+            setViewing({ sectionId: target.id, entry, among });
+            setUploadStep(null);
+            setProcessStep(null);
+            setMoveStep(null);
+            setEditStep(null);
+            setCreatingAt(null);
+            setChosenOverlay(false);
+        },
+        [goTo, stopSearching, setViewing, setChosenOverlay],
+    );
+
     // A pick's "Show in library": its library, open at it, the overlay closing so it shows.
     const showInLibrary = useCallback((choice: MediaChoice) => {
         const pickedAmong = choice.trail;
@@ -1885,18 +1919,8 @@ const MediaFrame = ({
 
         // Among the groups it was picked in, so back from it goes to its fellows, or else where its
         // library was left.
-        const among = pickedAmong ?? rememberedTrail(choice.section);
-
-        goTo({ sectionId: choice.section.id, trail: among });
-        stopSearching();
-        setViewing({ sectionId: choice.section.id, entry: choice.asset, among });
-        setUploadStep(null);
-        setProcessStep(null);
-        setMoveStep(null);
-        setEditStep(null);
-        setCreatingAt(null);
-        setChosenOverlay(false);
-    }, [leaveFor, rememberedTrail, goTo, stopSearching, setViewing]);
+        showAt(choice.section, choice.asset, pickedAmong ?? rememberedTrail(choice.section));
+    }, [leaveFor, rememberedTrail, setChosenOverlay, showAt]);
 
     // A location the app changed of itself, as when its URL goes back: what was over the library goes, as
     // when the user goes to a level, but for what the app changed along with it, and where it is now is
@@ -1968,11 +1992,12 @@ const MediaFrame = ({
             values: Readonly<Record<string, unknown>> | undefined,
         ) => {
             const ids = uploads.queue.add(adapterOf(target), into, files, "keepBoth", values);
-            const level: UploadLevel = { sectionId: target.id, folderId: into.id };
+            // Files only go into the level open, a step covering it while it asks first.
+            const level: UploadLevel = { sectionId: target.id, folderId: into.id, trail };
 
             setUploadLevels((previous) => new Map([...previous, ...ids.map((id): [number, UploadLevel] => [id, level])]));
         },
-        [uploads.queue, adapterOf],
+        [uploads.queue, adapterOf, trail],
     );
 
     // What was picked, dropped or pasted into the open level: checked first, and sent at once when
@@ -2042,11 +2067,14 @@ const MediaFrame = ({
 
     const { dropping, offerDrop, leaveDrop, takeDrop, pasteFiles } = useFilesDrop(dropsFiles, patterns, askUpload);
 
-    // Each upload done, by its entry's id, waits to be listed in its library.
+    // Each upload done, by its entry's id, waits to be listed in its library. One the backend had
+    // already, or put in another group, is said, with where it is, which the panel's row keeps.
     useEffect(() => {
+        const placed = new Map<number, UploadPlace>();
+
         uploads.items.forEach((item) => {
             const { id, status, entryId } = item;
-            const target = uploadLevels.get(id)?.sectionId;
+            const level = uploadLevels.get(id);
 
             if (status !== "done" || arrivedRef.current.has(id)) {
                 return;
@@ -2054,19 +2082,47 @@ const MediaFrame = ({
 
             arrivedRef.current.add(id);
 
-            if (target === undefined || entryId === undefined) {
+            if (level === undefined || entryId === undefined) {
                 return;
             }
 
+            const library = sectionsById.get(level.sectionId);
+            const place =
+                library && item.kind === "file"
+                    ? uploadPlaceOf(item, library.rootId, level.folderId, level.trail)
+                    : undefined;
             const key = (arrivalCount.current += 1);
 
-            setArrivals((previous) => [...previous, { key, uploadId: id, sectionId: target, entryId }]);
+            if (library && place && item.kind === "file") {
+                const said = place.existing ? text.mediaUploadExisting : text.mediaUploadElsewhere;
+
+                placed.set(id, place);
+                announce(said(isolate(item.file.name), isolate(uploadPlaceName(place.among, library))));
+            }
+
+            setArrivals((previous) => [
+                ...previous,
+                { key, uploadId: id, sectionId: level.sectionId, entryId, placed: place?.elsewhere ? place : undefined },
+            ]);
             window.setTimeout(
                 () => setArrivals((previous) => previous.filter((waiting) => waiting.key !== key)),
                 ARRIVAL_WAIT,
             );
         });
-    }, [uploads.items, uploadLevels]);
+
+        if (placed.size > 0) {
+            setUploadLevels(
+                (previous) =>
+                    new Map(
+                        [...previous].map(([id, level]): [number, UploadLevel] => {
+                            const place = placed.get(id);
+
+                            return [id, place ? { ...level, placed: place } : level];
+                        }),
+                    ),
+            );
+        }
+    }, [uploads.items, uploadLevels, sectionsById, announce, text]);
 
     // Once the open library lists what arrived, its tile takes the place of the upload's, and while
     // the app takes a choice, it's selected, as a media picker does: added to what's selected, or
@@ -2075,13 +2131,13 @@ const MediaFrame = ({
     // failed, or its library or the app's rule refuses, isn't, nor any there's no room for, which only
     // show.
     useEffect(() => {
-        if (!section || state?.status !== "ready") {
+        if (!section) {
             return;
         }
 
-        const listedById = new Map(library.map((entry) => [entry.id, entry]));
+        const listedById = state?.status === "ready" ? new Map(library.map((entry) => [entry.id, entry])) : undefined;
         const here = arrivals.filter(
-            (waiting) => waiting.sectionId === section.id && listedById.has(waiting.entryId),
+            (waiting) => waiting.sectionId === section.id && (waiting.placed || listedById?.has(waiting.entryId)),
         );
 
         if (here.length === 0) {
@@ -2089,11 +2145,24 @@ const MediaFrame = ({
         }
 
         const keys = new Set(here.map((waiting) => waiting.key));
+        // Each with the groups it's in: the level open, or where the backend had it, or put it.
+        const amongOf = new Map<string, readonly FileEntry[]>();
         const assets = here
-            .flatMap((waiting) => listedById.get(waiting.entryId) ?? [])
+            .flatMap((waiting) => {
+                const asset = waiting.placed?.entry ?? listedById?.get(waiting.entryId);
+
+                if (asset) {
+                    amongOf.set(asset.id, waiting.placed?.among ?? trail);
+                }
+
+                return asset ?? [];
+            })
             .filter(({ processing }) => processing?.status !== "failed" || processing.usable)
             .filter((asset) => (section.selectable?.(asset) ?? true) === true);
-        const last = (multiple ? assets : assets.filter((asset) => !refusalOf(asset, section, NO_CHOICES, trail))).at(-1);
+        const among = (asset: FileEntry) => amongOf.get(asset.id) ?? trail;
+        const last = (
+            multiple ? assets : assets.filter((asset) => !refusalOf(asset, section, NO_CHOICES, among(asset)))
+        ).at(-1);
 
         setArrivals((previous) => previous.filter((waiting) => !keys.has(waiting.key)));
 
@@ -2106,6 +2175,7 @@ const MediaFrame = ({
                   assets.filter((asset) => !choices.some((choice) => inOpen(choice) && choice.asset.id === asset.id)),
                   section,
                   choices,
+                  amongOf,
               )
             : { fit: assets, cut: false };
 
@@ -2116,7 +2186,7 @@ const MediaFrame = ({
         setPicks((previous) => {
             if (!multiple) {
                 return {
-                    items: [{ sectionId: section.id, asset: last, values: NO_VALUES, trail }],
+                    items: [{ sectionId: section.id, asset: last, values: NO_VALUES, trail: among(last) }],
                     anchor: { sectionId: section.id, id: last.id },
                 };
             }
@@ -2131,7 +2201,7 @@ const MediaFrame = ({
                       ...previous,
                       items: [
                           ...previous.items,
-                          ...added.map((asset) => ({ sectionId: section.id, asset, values: NO_VALUES, trail })),
+                          ...added.map((asset) => ({ sectionId: section.id, asset, values: NO_VALUES, trail: among(asset) })),
                       ],
                   };
         });
@@ -2158,7 +2228,8 @@ const MediaFrame = ({
             return NO_UPLOADS;
         }
 
-        const waiting = new Set(arrivals.map((arrival) => arrival.uploadId));
+        // Not what the backend has in another group, which isn't waited for here.
+        const waiting = new Set(arrivals.flatMap((arrival) => (arrival.placed ? [] : arrival.uploadId)));
         const shown = uploads.items.filter((item): item is FileUploadItem => {
             const level = uploadLevels.get(item.id);
 
@@ -2182,6 +2253,51 @@ const MediaFrame = ({
         setUploadLevels((previous) => new Map([...previous].filter(([id]) => kept.has(id))));
         arrivedRef.current.forEach((id) => !kept.has(id) && arrivedRef.current.delete(id));
     }, [uploads.queue]);
+
+    // Where a finished upload is, for its row in the panel, when its adapter gave a trail: the groups
+    // the backend had it in or put it in, or else the level it went into.
+    const uploadPlaceText = useCallback(
+        (item: FileUploadItem) => {
+            const level = uploadLevels.get(item.id);
+            const library = level && sectionsById.get(level.sectionId);
+
+            return level?.placed && library ? uploadPlaceName(level.placed.among, library) : item.folder.name;
+        },
+        [uploadLevels, sectionsById],
+    );
+
+    // What the backend had already, or put in another group, opens where it is, as a pick's "Show in
+    // library" does, while its library is there and served by the adapter it went through.
+    const canShowUpload = useCallback(
+        (item: UploadItem) => {
+            const level = uploadLevels.get(item.id);
+            const library = level?.placed && sectionsById.get(level.sectionId);
+
+            return !!library && adapterOf(library) === item.adapter;
+        },
+        [uploadLevels, sectionsById, adapterOf],
+    );
+
+    const showUpload = useCallback(
+        (item: UploadItem) => {
+            const level = uploadLevels.get(item.id);
+            const library = level && sectionsById.get(level.sectionId);
+
+            if (!level?.placed || !library || !canShowUpload(item)) {
+                return;
+            }
+
+            const { entry, among } = level.placed;
+
+            // Another level, so what was selected while browsing goes, as it was for acting where it was.
+            if (browsing && !(library.id === sectionId && sameTrail(among, trail))) {
+                setPicks(NO_PICKS);
+            }
+
+            showAt(library, entry, among);
+        },
+        [uploadLevels, sectionsById, canShowUpload, browsing, sectionId, trail, setPicks, showAt],
+    );
 
     // One pick's details: its own errors, then the app's form for it, drawn with what it holds, and
     // what can read and change the others.
@@ -3631,6 +3747,9 @@ const MediaFrame = ({
                                 items={uploads.items}
                                 onCancel={uploads.queue.cancel}
                                 onRetry={uploads.queue.retry}
+                                onShow={showUpload}
+                                canShow={canShowUpload}
+                                placeOf={uploadPlaceText}
                                 onCancelAll={uploads.queue.cancelAll}
                                 onClear={clearUploads}
                             />

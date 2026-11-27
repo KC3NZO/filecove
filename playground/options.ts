@@ -141,6 +141,13 @@ export const live = params.has("live");
 export const push = params.has("push");
 
 /**
+ * `?media&dedupe`: the media backend finds uploads by their checksum, as a shop's backend may, and
+ * hands back a file it already has, wherever it is, rather than storing it again: upload a picture,
+ * then the same one into another group, to see "already in the library".
+ */
+export const dedupe = media && params.has("dedupe");
+
+/**
  * `?slots`: the file manager and the media manager with parts of the playground's own, as an app
  * would add them (`playground/slots.tsx`): the header's New folder, Upload files and Share buttons
  * (`headerActions`), an empty folder offering to upload into it and a storage meter under the

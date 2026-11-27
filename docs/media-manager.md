@@ -231,6 +231,26 @@ A field finds its own with ``errorKey: ({ index }) => `media.${index}.caption` `
 
 A library takes uploads while its adapter has `upload` and it isn't `readOnly`: the header's Upload, a drop, or a paste. Each file goes through `upload` with what its `uploadForm` held as `values`. While the app takes a pick, what arrives is selected, as WordPress's and Shopify's pickers do.
 
+### A file the backend already has
+
+A backend that finds uploads by their checksum, and hands back the asset it already has rather than storing a second copy, says so by resolving `upload` with an `UploadResult` in place of the entry:
+
+```ts
+upload: async (file, folderId, options) => {
+    const body = await send(file, folderId, options); // your own request
+    const entry = toEntry(body.asset);
+
+    return body.existing
+        ? { entry, existing: true, trail: body.asset.groups.map(toEntry) }
+        : entry;
+},
+```
+
+- **`existing: true`** says the backend had the file already. The media manager says "“front.jpg” is already in the library, in Schneider / Contactors", the upload panel's row says "Already there" with where it is, and a button there opens the asset (in `MediaPicker`, its group, with its tile focused). While the app takes a pick, it's selected, as an upload is.
+- **`trail`** is the groups holding it, outermost first, when it isn't in the group the file was uploaded into. Give them from the library's root down, leaving the root out, as a search's trails are, or from higher up, such as the top of your backend: the media manager reads them from below the library's root, wherever that is among them. Give whole entries where a library's `groupHeader` or `groupForm` reads more of a group. Without `trail`, it's taken to be in the group uploaded into.
+- A `trail` without `existing` says the backend put a new file in another group than the one it was uploaded into, which the media manager says too ("“front.jpg” was uploaded to Contactors").
+- An asset in another library, below another root, can't be shown from this one: store the file again there, or reject with an `Error` saying where it is, which the panel shows.
+
 ## Processing
 
 What an asset is made into after its upload (renditions, sizes, formats) is your backend's. The listing says when it's working on one:

@@ -39,6 +39,11 @@ export interface UploadLocaleText {
     uploadFailed: string;
     /** Read for an uploaded file's check mark. */
     uploadDone: string;
+    /**
+     * An uploaded file's status, in place of its size, when the backend already had it and handed
+     * that back rather than storing it again; where it is follows after " · ".
+     */
+    uploadAlreadyThere: string;
     /** `fileName` is the file's name, or the folder's for a folder. */
     uploadCancel: (fileName: string) => string;
     uploadRetry: (fileName: string) => string;
@@ -988,6 +993,17 @@ export interface MediaManagerLocaleText
     mediaUploading: string;
     /** One of them, its tile's progress bar's name; `name` comes isolated. */
     mediaUploadingFile: (name: string) => string;
+    /**
+     * Said as an upload ends when the backend already had the file and handed that back, the upload
+     * panel's row showing where it is; `name` is the file's and `place` the groups it's in, or the
+     * library's label at its root, both isolated.
+     */
+    mediaUploadExisting: (name: string, place: string) => string;
+    /**
+     * Said as an upload ends when the backend put the file in another group than the one it was
+     * uploaded into; `name` and `place` as for `mediaUploadExisting`.
+     */
+    mediaUploadElsewhere: (name: string, place: string) => string;
     /**
      * An asset its backend is still processing, on its tile, where the backend says nothing of what
      * it's doing; its `label` stands in its place, and a percent follows either after " · ".

@@ -8,6 +8,7 @@ import type {
     DroppedFiles,
     FileAdapter,
     FileEntry,
+    FileUploadItem,
     FolderRef,
     GroupPicks,
     IconName,
@@ -21,6 +22,7 @@ import type {
     MediaUploadCheck,
     RefusedName,
     ToolbarGroup,
+    UploadPlace,
 } from "../types";
 
 /**
@@ -128,6 +130,38 @@ export const uploadStandIn = (files: readonly File[]): FileEntry => ({
  */
 export const groupsOfTrail = (refs: readonly FolderRef[]): FileEntry[] =>
     refs.map((ref) => ({ kind: "folder", ...ref }));
+
+/**
+ * Where a file uploaded into a library's level is, when its adapter said more than its entry: the
+ * groups holding it, read from below the library's root wherever that is in the trail it gave, or the
+ * level's own (`levelTrail`) when it gave none. Nothing when it said no more, or only that the file
+ * is where it went, as the level's listing will have it.
+ */
+export const uploadPlaceOf = (
+    { entry, existing = false, trail }: FileUploadItem,
+    rootId: string,
+    folderId: string,
+    levelTrail: readonly FileEntry[],
+): UploadPlace | undefined => {
+    if (!entry || (!existing && !trail)) {
+        return undefined;
+    }
+
+    const root = trail ? trail.findIndex(({ id }) => id === rootId) : -1;
+    const among = trail ? groupsOfTrail(root === -1 ? trail : trail.slice(root + 1)) : levelTrail;
+    const elsewhere = (among.at(-1)?.id ?? rootId) !== folderId;
+
+    return existing || elsewhere ? { entry, among, existing, elsewhere } : undefined;
+};
+
+/** Where an upload is, written out: the groups holding it, or the library's label at its root. */
+export const uploadPlaceName = (among: readonly FileEntry[], library: MediaSection) =>
+    among.length > 0
+        ? joinIsolated(
+              among.map(({ name }) => name),
+              " / ",
+          )
+        : library.label;
 
 /**
  * An asset as the backend's latest word on its processing has it, where its listing said it was

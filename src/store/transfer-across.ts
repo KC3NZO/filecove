@@ -1,7 +1,7 @@
 import { isolate } from "../utils/bidi";
 import { freeName } from "../utils/names";
 import { allows } from "../utils/permissions";
-import { listAll } from "./upload-queue";
+import { listAll, uploadResultOf } from "./upload-queue";
 
 import type { ConflictPolicy, FileAdapter, FileEntry, TransferKind, TransferOptions, TransferResult } from "../types";
 
@@ -186,7 +186,7 @@ export const transferAcross = async (
             type: entry.mimeType ?? blob.type,
             lastModified: entry.modifiedAt?.getTime(),
         });
-        const made = await upload(file, parentId, {
+        const answer = await upload(file, parentId, {
             signal,
             conflict: settle,
             onProgress: (loaded, total) => {
@@ -200,7 +200,10 @@ export const transferAcross = async (
         done += bytes;
         report(0);
 
-        return made || undefined;
+        // What the backend already had isn't what the copy made, so undoing it mustn't delete that.
+        const result = uploadResultOf(answer);
+
+        return result && !result.existing ? result.entry : undefined;
     };
 
     // Puts an entry into `parentId`, whose entries by name are `there`, settling its name by

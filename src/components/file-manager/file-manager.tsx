@@ -3056,8 +3056,12 @@ const FileManager = ({
         (item: UploadItem) => {
             const upload = uploadPlaces.current.get(item.id);
             const shown = upload && sectionsById.get(upload.location.sectionId);
+            // A file the adapter said is in another folder (`UploadResult.trail`) isn't where it went,
+            // and that folder can't be gone to from a trail of its own yet.
+            const elsewhere =
+                !!shown && item.kind === "file" && !!item.trail && (item.trail.at(-1)?.id ?? shown.rootId) !== item.folder.id;
 
-            return !!shown && (shown.adapter ?? adapter) === item.adapter;
+            return !!shown && !elsewhere && (shown.adapter ?? adapter) === item.adapter;
         },
         [sectionsById, adapter],
     );

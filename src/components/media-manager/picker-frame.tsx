@@ -32,6 +32,8 @@ import {
     layoutsOf,
     NO_GROUP_PICKS,
     pickFormOf,
+    uploadPlaceName,
+    uploadPlaceOf,
     withState,
     workOf,
 } from "../../utils/media";
@@ -71,6 +73,8 @@ import type {
     MediaSection,
     MediaUploadCheck,
     MediaUploadForm,
+    UploadItem,
+    UploadPlace,
 } from "../../types";
 
 export interface PickerFrameProps {
@@ -122,6 +126,8 @@ interface LevelFocus {
     groupId: string | null;
     /** Whether it had to wait for the listing, when the user may have gone on elsewhere. */
     waited: boolean;
+    /** What asked for it, as the upload panel's Show, which still having the focus hasn't gone on. */
+    from?: Element | null;
 }
 
 /** Files given to the library, as checked before they're sent, and what it asks of them. */
@@ -138,6 +144,15 @@ interface Arrival {
     uploadId: number;
     folderId: string;
     entryId: string;
+    /** Where the backend had it already, or put it, in another group, so it isn't waited for here. */
+    placed?: UploadPlace;
+}
+
+/** Where an upload went, with the groups on the way there, and where it is once its adapter said more. */
+interface UploadLevel {
+    folderId: string;
+    trail: readonly FileEntry[];
+    placed?: UploadPlace;
 }
 
 interface GroupHeaderProps {
@@ -270,7 +285,7 @@ const PickerFrame = ({
 
     const [uploadStep, setUploadStep] = useState<UploadStep | null>(null);
     const uploadStepCount = useRef(0);
-    const [uploadLevels, setUploadLevels] = useState<ReadonlyMap<number, string>>(() => new Map());
+    const [uploadLevels, setUploadLevels] = useState<ReadonlyMap<number, UploadLevel>>(() => new Map());
     const [arrivals, setArrivals] = useState(NO_ARRIVALS);
     const arrivedRef = useRef(new Set<number>());
     const arrivalCount = useRef(0);
@@ -448,7 +463,11 @@ const PickerFrame = ({
     // Those of `assets` that can join `picked`, in their order, each asked with those before it, and
     // whether the limit left some out, which is said, as no tile says it.
     const fitting = useCallback(
-        (assets: readonly FileEntry[], picked: readonly MediaChoice[]) => {
+        (
+            assets: readonly FileEntry[],
+            picked: readonly MediaChoice[],
+            amongOf?: ReadonlyMap<string, readonly FileEntry[]>,
+        ) => {
             const growing = [...picked];
             const fit: FileEntry[] = [];
 
@@ -457,7 +476,7 @@ const PickerFrame = ({
                     return { fit, cut: true };
                 }
 
-                const among = placeOf(asset.id);
+                const among = amongOf?.get(asset.id) ?? placeOf(asset.id);
 
                 if (!refusalOf(asset, growing, among)) {
                     fit.push(asset);
@@ -784,7 +803,7 @@ const PickerFrame = ({
 
         levelFocusRef.current = null;
 
-        if (asked.waited && !focusLost()) {
+        if (asked.waited && !focusLost() && document.activeElement !== asked.from) {
             return;
         }
 
@@ -892,10 +911,12 @@ const PickerFrame = ({
     const sendUpload = useCallback(
         (into: UploadStep["into"], files: File[], values: Readonly<Record<string, unknown>> | undefined) => {
             const ids = uploads.queue.add(adapter, into, files, "keepBoth", values);
+            // Files only go into the level open, a step covering it while it asks first.
+            const level: UploadLevel = { folderId: into.id, trail };
 
-            setUploadLevels((previous) => new Map([...previous, ...ids.map((id): [number, string] => [id, into.id])]));
+            setUploadLevels((previous) => new Map([...previous, ...ids.map((id): [number, UploadLevel] => [id, level])]));
         },
-        [uploads.queue, adapter],
+        [uploads.queue, adapter, trail],
     );
 
     // What was picked, dropped or pasted: checked first, and sent at once when there's nothing to ask or
@@ -949,10 +970,14 @@ const PickerFrame = ({
         askUpload,
     );
 
-    // Each upload done, by its entry's id, waits to be listed.
+    // Each upload done, by its entry's id, waits to be listed. One the backend had already, or put in
+    // another group, is said, with where it is, which the panel's row keeps.
     useEffect(() => {
-        uploads.items.forEach(({ id, status, entryId }) => {
-            const target = uploadLevels.get(id);
+        const placed = new Map<number, UploadPlace>();
+
+        uploads.items.forEach((item) => {
+            const { id, status, entryId } = item;
+            const level = uploadLevels.get(id);
 
             if (status !== "done" || arrivedRef.current.has(id)) {
                 return;
@@ -960,52 +985,88 @@ const PickerFrame = ({
 
             arrivedRef.current.add(id);
 
-            if (target === undefined || entryId === undefined) {
+            if (level === undefined || entryId === undefined) {
                 return;
             }
 
+            const place =
+                item.kind === "file" ? uploadPlaceOf(item, section.rootId, level.folderId, level.trail) : undefined;
             const key = (arrivalCount.current += 1);
 
-            setArrivals((previous) => [...previous, { key, uploadId: id, folderId: target, entryId }]);
+            if (place && item.kind === "file") {
+                const said = place.existing ? text.mediaUploadExisting : text.mediaUploadElsewhere;
+
+                placed.set(id, place);
+                announce(said(isolate(item.file.name), isolate(uploadPlaceName(place.among, section))));
+            }
+
+            setArrivals((previous) => [
+                ...previous,
+                { key, uploadId: id, folderId: level.folderId, entryId, placed: place?.elsewhere ? place : undefined },
+            ]);
             window.setTimeout(
                 () => setArrivals((previous) => previous.filter((waiting) => waiting.key !== key)),
                 ARRIVAL_WAIT,
             );
         });
-    }, [uploads.items, uploadLevels]);
+
+        if (placed.size > 0) {
+            setUploadLevels(
+                (previous) =>
+                    new Map(
+                        [...previous].map(([id, level]): [number, UploadLevel] => {
+                            const place = placed.get(id);
+
+                            return [id, place ? { ...level, placed: place } : level];
+                        }),
+                    ),
+            );
+        }
+    }, [uploads.items, uploadLevels, section, announce, text]);
 
     // Once the open level lists what arrived, it's selected, as it was uploaded to be chosen: added to
     // what's selected while there's room, or one at a time, the last to arrive in place of it. One still
     // being processed is selected too, holding Choose back until it's done; one failed, or refused by its
     // library or the app's rule, isn't, nor any there's no room for.
     useEffect(() => {
-        if (state?.status !== "ready") {
-            return;
-        }
-
-        const byId = new Map(library.map((entry) => [entry.id, entry]));
-        const here = arrivals.filter((waiting) => waiting.folderId === folderId && byId.has(waiting.entryId));
+        const byId = state?.status === "ready" ? new Map(library.map((entry) => [entry.id, entry])) : undefined;
+        const here = arrivals.filter(
+            (waiting) => waiting.placed || (waiting.folderId === folderId && byId?.has(waiting.entryId)),
+        );
 
         if (here.length === 0) {
             return;
         }
 
         const keys = new Set(here.map((waiting) => waiting.key));
+        // Each with the groups it's in: the level open, or where the backend had it, or put it.
+        const amongOf = new Map<string, readonly FileEntry[]>();
         const assets = here
-            .flatMap((waiting) => byId.get(waiting.entryId) ?? [])
+            .flatMap((waiting) => {
+                const asset = waiting.placed?.entry ?? byId?.get(waiting.entryId);
+
+                if (asset) {
+                    amongOf.set(asset.id, waiting.placed?.among ?? trail);
+                }
+
+                return asset ?? [];
+            })
             .filter(({ processing }) => processing?.status !== "failed" || processing.usable)
             .filter((asset) => (section.selectable?.(asset) ?? true) === true);
+        const among = (asset: FileEntry) => amongOf.get(asset.id) ?? trail;
 
         setArrivals((previous) => previous.filter((waiting) => !keys.has(waiting.key)));
 
-        const last = (multiple ? assets : assets.filter((asset) => !refusalOf(asset, NO_CHOICES, trail))).at(-1);
+        const last = (
+            multiple ? assets : assets.filter((asset) => !refusalOf(asset, NO_CHOICES, among(asset)))
+        ).at(-1);
 
         if (!last) {
             return;
         }
 
         if (!multiple) {
-            setPicks({ items: [{ asset: last, trail, values: NO_VALUES }], anchor: last.id });
+            setPicks({ items: [{ asset: last, trail: among(last), values: NO_VALUES }], anchor: last.id });
 
             return;
         }
@@ -1013,6 +1074,7 @@ const PickerFrame = ({
         const { fit, cut } = fitting(
             assets.filter(({ id }) => !selectedIds.has(id)),
             choices,
+            amongOf,
         );
 
         if (cut) {
@@ -1021,18 +1083,19 @@ const PickerFrame = ({
 
         setPicks((previous) => ({
             ...previous,
-            items: [...previous.items, ...fit.map((asset) => ({ asset, trail, values: NO_VALUES }))],
+            items: [...previous.items, ...fit.map((asset) => ({ asset, trail: among(asset), values: NO_VALUES }))],
         }));
     }, [state?.status, library, arrivals, folderId, trail, section, multiple, selectedIds, refusalOf, fitting, choices, sayFull]);
 
     // The open level's uploads, before what it holds: those waiting or being sent, and those done until
     // they're listed.
     const shownUploads = useMemo(() => {
-        const waiting = new Set(arrivals.map((arrival) => arrival.uploadId));
+        // Not what the backend has in another group, which isn't waited for here.
+        const waiting = new Set(arrivals.flatMap((arrival) => (arrival.placed ? [] : arrival.uploadId)));
         const shown = uploads.items.filter(
             (item): item is FileUploadItem =>
                 item.kind === "file" &&
-                uploadLevels.get(item.id) === folderId &&
+                uploadLevels.get(item.id)?.folderId === folderId &&
                 (item.status === "queued" || item.status === "uploading" || waiting.has(item.id)),
         );
 
@@ -1047,6 +1110,48 @@ const PickerFrame = ({
         setUploadLevels((previous) => new Map([...previous].filter(([id]) => kept.has(id))));
         arrivedRef.current.forEach((id) => !kept.has(id) && arrivedRef.current.delete(id));
     }, [uploads.queue]);
+
+    // Where a finished upload is, for its row in the panel, when its adapter gave a trail: the groups
+    // the backend had it in or put it in, or else the level it went into.
+    const uploadPlaceText = useCallback(
+        (item: FileUploadItem) => {
+            const placed = uploadLevels.get(item.id)?.placed;
+
+            return placed ? uploadPlaceName(placed.among, section) : item.folder.name;
+        },
+        [uploadLevels, section],
+    );
+
+    const canShowUpload = useCallback(
+        (item: UploadItem) => !!uploadLevels.get(item.id)?.placed && item.adapter === adapter,
+        [uploadLevels, adapter],
+    );
+
+    // What the backend had already, or put in another group, is gone to, its tile taking the focus once
+    // it's listed, as there's no asset view here; one in the level shown takes it at once.
+    const showUpload = useCallback(
+        (item: UploadItem) => {
+            const placed = uploadLevels.get(item.id)?.placed;
+
+            if (!placed || !canShowUpload(item)) {
+                return;
+            }
+
+            const here = !searching && (placed.among.at(-1)?.id ?? section.rootId) === folderId;
+            const index = here ? shownEntries.findIndex(({ id }) => id === placed.entry.id) : -1;
+
+            if (index !== -1 && gridRef.current?.focusAt(index)) {
+                return;
+            }
+
+            showLevel(placed.among, placed.entry.id);
+
+            if (levelFocusRef.current) {
+                levelFocusRef.current.from = document.activeElement;
+            }
+        },
+        [uploadLevels, canShowUpload, searching, section.rootId, folderId, shownEntries, showLevel],
+    );
 
     const drawAsset = useMemo<MediaAssetDraw | undefined>(() => {
         const draw = section.renderAsset;
@@ -1269,6 +1374,9 @@ const PickerFrame = ({
                                 items={uploads.items}
                                 onCancel={uploads.queue.cancel}
                                 onRetry={uploads.queue.retry}
+                                onShow={showUpload}
+                                canShow={canShowUpload}
+                                placeOf={uploadPlaceText}
                                 onCancelAll={uploads.queue.cancelAll}
                                 onClear={clearUploads}
                             />

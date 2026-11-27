@@ -78,7 +78,7 @@ Every call takes a `signal`. Calls that change the backend (`rename`, `copy`, `d
 | `delete(entries, { signal, onEntryDone })` | Delete, emptying the trash, moving entries out to another adapter; the media manager's Delete, of one or several |
 | `trash(entries, { signal })` | Move to trash, undoable |
 | `restore(entries, { signal, conflict })` | Restore from the trash |
-| `upload(file, folderId, options)` | uploading files and folders; taking entries in from another adapter |
+| `upload(file, folderId, options)` | uploading files and folders; taking entries in from another adapter; resolving with an `UploadResult` says a file was already there, or went into another folder |
 | `content(entry, { signal, purpose, onProgress })` | the preview; downloading single files; copying files out to another adapter |
 | `download(entries, options)` | downloading folders and several entries as one file (a zip) |
 | `downloadAcross(groups, options)` | downloading a search's results from several folders as one file |

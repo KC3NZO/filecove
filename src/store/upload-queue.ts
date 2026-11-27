@@ -11,6 +11,7 @@ import type {
     FolderUpload,
     UploadFailure,
     UploadItem,
+    UploadResult,
     UploadStatus,
 } from "../types";
 
@@ -28,6 +29,13 @@ const LISTED_FAILURES = 100;
 
 const isActive = (item: UploadItem) => item.status === "queued" || item.status === "uploading";
 
+/**
+ * What the adapter's `upload` resolved with, as an `UploadResult`: the entry alone made one, and
+ * nothing for an adapter resolving with nothing.
+ */
+export const uploadResultOf = (sent: FileEntry | UploadResult | void): UploadResult | undefined =>
+    !sent ? undefined : "entry" in sent ? sent : { entry: sent };
+
 // Where a step of an upload has got to: waiting its turn, or for the folder it goes into, under way,
 // or ended.
 type StepState = "waiting" | "running" | "done" | "failed";
@@ -43,8 +51,8 @@ interface FileStep {
     progress?: number;
     /** Whether sending it was tried before, so it may be there, from a call cut short by a cancel. */
     tried?: boolean;
-    /** The id of its entry, once sent, when the adapter resolved with it. */
-    entryId?: string;
+    /** What the adapter resolved with once it's sent, when it said anything. */
+    result?: UploadResult;
 }
 
 /**
@@ -334,7 +342,10 @@ export const createUploadQueue = (
                 error,
                 file: step.file,
                 progress: step.progress,
-                entryId: step.entryId,
+                entryId: step.result?.entry.id,
+                entry: step.result?.entry,
+                existing: step.result?.existing,
+                trail: step.result?.trail,
             };
         }
 
@@ -560,7 +571,7 @@ export const createUploadQueue = (
                 checkName(adapter, step.file.name, "file", targetOf(job, step) as string);
                 step.tried = true;
 
-                const sent: FileEntry | void = await adapter.upload(step.file, targetOf(job, step) as string, {
+                const sent = await adapter.upload(step.file, targetOf(job, step) as string, {
                     signal,
                     conflict,
                     values: job.item.values,
@@ -573,7 +584,7 @@ export const createUploadQueue = (
                     },
                 });
 
-                step.entryId = sent ? sent.id : undefined;
+                step.result = uploadResultOf(sent);
             })
             .then(
                 () => settle(),
