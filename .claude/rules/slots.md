@@ -25,7 +25,7 @@ Each is a component (`ComponentType`), drawn where the component's own would be,
 | Slot | `FileManager` | `MediaManager` | `MediaPicker` | Handed |
 |---|---|---|---|---|
 | `empty` | the open folder lists nothing shown, or the trash's root is empty | the library or group lists nothing | as the manager | the file manager's place (`section`, `location`, `folder`), `trash`, and `context`, the folder's `ActionContext` (`actionContextAt`, as `apiRef.actionContext()`), so an Upload button calls `context.upload`; the media's place (`section`, `group`) and `upload`, the header's Upload, missing where it takes no files |
-| `noResults` | a folder search, once all of the folder came, and a search everywhere, once every section answered | the search matched nothing | as the manager | `query` (as typed in a folder search, trimmed for a search everywhere) and `scope`; the media's place and `query` |
+| `noResults` | a folder search, once all of the folder came, and a search everywhere, once every section answered | the search matched nothing | as the manager | `query` (as typed in a folder search, trimmed for a search everywhere) and `scope`; the media's place, `query`, and the library's applied `filters` while any is set |
 | `error` | the open folder couldn't be listed | the library couldn't be listed or searched | as the manager | the place, `error` (what `list` rejected with) and `retry`; the media's place, `message` and `retry` |
 | `loading` | nothing to show yet, a folder or a search everywhere | nothing to show yet | as the manager | `label`, the text's `loading`, to name a spinner by |
 | `noSections` | no section | no library | (none) | nothing |
