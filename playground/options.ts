@@ -167,3 +167,10 @@ export const iconStyle = params.get("icons") || undefined;
  * icons and `@react-symbols/icons` is never loaded, as for an app whose look is monochrome.
  */
 export const plainIcons = params.has("plainIcons");
+
+/**
+ * `?lines`: the parts set apart by lines rather than tone, as an admin's flat look would have them:
+ * the panels edge to edge and square (`--fm-panel-gap`, `--fm-panel-radius`), one tone for the
+ * window and the panels, and lines drawn on the parts' stable class names (`playground/styles/theme.css`).
+ */
+export const lines = params.has("lines");

@@ -36,9 +36,9 @@
         flex-shrink: 1;
         width: var(--properties-width, 300px);
         min-width: 240px;
-        margin-inline-end: 6px;
-        margin-bottom: 6px;
-        border-radius: calc(var(--_fm-radius) * 3);
+        margin-inline-end: var(--_fm-panel-gap);
+        margin-bottom: var(--_fm-panel-gap);
+        border-radius: var(--_fm-panel-radius);
         box-shadow: none;
         translate: none;
         visibility: visible;

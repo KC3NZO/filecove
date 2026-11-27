@@ -2,7 +2,7 @@
 
 filecove brings its own look, scoped to its roots and what they open (menus, dialogs, tooltips), and asks for no theme provider or global reset. There are five ways to change it, from lightest to heaviest:
 
-1. **Custom properties** (`--fm-*`): colours, the corner radius, the font, the layers. Covers most needs.
+1. **Custom properties** (`--fm-*`): colours, the corner radius, the panels' gap, the font, the layers. Covers most needs.
 2. **Stable class names** (`fm-…`, `fmClasses`): aim CSS at a part.
 3. **`slotProps`**: put your own attributes, such as utility classes or test ids, on a part.
 4. **`slots`**: draw a part yourself, such as the empty folder state.
@@ -40,6 +40,8 @@ Set any `--fm-*` property on the component or anything above it, `:root` include
 | `--fm-tooltip`, `--fm-tooltip-text` | tooltips |
 | `--fm-notice`, `--fm-notice-text` | the notice over the content ("Renamed … · Undo") |
 | `--fm-radius` | the corner radius, one step that parts take a few of |
+| `--fm-panel-gap` | the space between the window's panels and around them (6px): the content, the docked properties, the upload, download and transfer panels, a media library and its selected column; a length with its unit, `0px` for none |
+| `--fm-panel-radius` | those panels' corners; three steps of `--fm-radius` when left out |
 | `--fm-font-family` | the font; the page's own when left out |
 | `--fm-shadow-1`, `-2`, `-3`, `-6`, `-8`, `-24` | shadows, by elevation |
 | `--fm-z-popup`, `--fm-z-tooltip` | the z-index of menus and dialogs (1300) and tooltips (1500), to fit your own layers |
@@ -64,9 +66,36 @@ Without a `color-scheme`, it's light. Your own values can use `light-dark()` too
 }
 ```
 
+### Lines instead of tone
+
+By default the panels are inset cards on the window's background, told apart by the two tones of `--fm-background` and `--fm-surface`. For a flat look, with lines between the parts, put the panels edge to edge and square, give both tones one value, and draw the lines on the parts' stable class names:
+
+```css
+.admin {
+    --fm-panel-gap: 0px;
+    --fm-panel-radius: 0;
+    --fm-background: #fff;
+    --fm-surface: #fff;
+    --fm-divider: #e5e7eb;
+}
+
+/* MediaManager and MediaPicker */
+.admin .fm-media-libraries { border-inline-end: 1px solid var(--fm-divider); }
+.admin .fm-media-header { border-bottom: 1px solid var(--fm-divider); }
+.admin .fm-media-chosen { border-inline-start: 1px solid var(--fm-divider); }
+.admin .fm-task-panel { border-top: 1px solid var(--fm-divider); }
+
+/* FileManager; its properties only, as the media manager's asset view holds a properties panel too */
+.admin .fm-sidebar { border-inline-end: 1px solid var(--fm-divider); }
+.admin .fm-header { border-bottom: 1px solid var(--fm-divider); }
+.admin .fm-file-manager .fm-properties { border-inline-start: 1px solid var(--fm-divider); }
+```
+
+The upload panel then runs across the bottom as a strip. Aim at the parts, not at the boxes around them, which have no stable names and may change.
+
 ### Sizing the root
 
-The root fills its container, 100% wide and high. Give the container a height. Its layout follows its own width, not the viewport's (container queries): the sidebar docks from 900px wide, the properties panel from 1100px.
+The root fills its container, 100% wide and high. Give the container a height. Its layout follows its own width, not the viewport's (container queries): the sidebar docks from 900px wide, the properties panel from 1100px. Those widths leave the content room for the default gap; a much larger `--fm-panel-gap` narrows the panels docked beside it sooner.
 
 ## The two stylesheets
 

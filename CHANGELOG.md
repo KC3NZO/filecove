@@ -10,6 +10,7 @@ filecove follows [semantic versioning](https://semver.org). Below 1.0, a minor v
 - `fmClasses.mediaSelectionBar`; the media manager's options carry `data-dragged` and `data-drop-target`.
 - The adapter's `upload` may resolve with an `UploadResult` (`{ entry, existing?, trail? }`) in place of the entry, for a backend that hands back a file it already had, as one matching uploads by checksum does, or that put it in another group. The media manager and `MediaPicker` say "“front.jpg” is already in the library, in Schneider / Contactors", select it while picking, and offer to show it, where it used to vanish after its tile had waited 10 seconds for it. The upload panel's row says "Already there" and where it is. Code calling an adapter's `upload` itself reads either shape.
 - `MediaPicker` takes `allowCreateGroups`, for New group in its header where the library's `createGroups` allows one, through its `groupForm` or a name; the picker goes into the group once it's made, so the next upload lands there.
+- `--fm-panel-gap` and `--fm-panel-radius` set the space between the window's panels and their corners (6px, and three of `--fm-radius`), for all three components; at 0 the panels sit edge to edge, square, for a look with lines between the parts (see "Lines instead of tone" in `docs/customizing.md`).
 - New text: `uploadAlreadyThere`, `mediaUploadExisting`, `mediaUploadElsewhere`, `mediaInNewGroup`.
 
 ## 0.1.0 (2026-11-12)

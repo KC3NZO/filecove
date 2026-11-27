@@ -30,6 +30,36 @@
     --fm-font-family: var(--app-font);
 }
 
+/*
+ * `?lines`: the parts set apart by lines rather than tone, as `docs/customizing.md` shows it: the
+ * panels edge to edge and square, the window in the panels' tone, and lines on the parts' stable
+ * names. The file manager's properties only, as the media manager's asset view holds a panel too.
+ */
+:root[data-lines] {
+    --fm-panel-gap: 0px;
+    --fm-panel-radius: 0;
+    --fm-background: var(--app-surface);
+
+    & .fm-media-libraries,
+    & .fm-sidebar {
+        border-inline-end: 1px solid var(--app-divider);
+    }
+
+    & .fm-media-header,
+    & .fm-header {
+        border-bottom: 1px solid var(--app-divider);
+    }
+
+    & .fm-media-chosen,
+    & .fm-file-manager .fm-properties {
+        border-inline-start: 1px solid var(--app-divider);
+    }
+
+    & .fm-task-panel {
+        border-top: 1px solid var(--app-divider);
+    }
+}
+
 *,
 *::before,
 *::after {

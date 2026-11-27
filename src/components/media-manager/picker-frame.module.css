@@ -31,14 +31,14 @@
     flex-direction: column;
     flex: 1;
     min-height: 0;
-    margin-inline: 6px;
-    border-radius: calc(var(--_fm-radius) * 3);
+    margin-inline: var(--_fm-panel-gap);
+    border-radius: var(--_fm-panel-radius);
     overflow: hidden;
     background-color: var(--_fm-surface);
 
     @container media-manager (min-width: 1040px) {
         [data-column="true"] & {
-            margin-bottom: 6px;
+            margin-bottom: var(--_fm-panel-gap);
         }
     }
 }
@@ -56,13 +56,13 @@
 
 .uploads {
     flex-shrink: 0;
-    margin-inline: 6px;
-    margin-top: 6px;
+    margin-inline: var(--_fm-panel-gap);
+    margin-top: var(--_fm-panel-gap);
 
     @container media-manager (min-width: 1040px) {
         [data-column="true"] & {
             margin-top: 0;
-            margin-bottom: 6px;
+            margin-bottom: var(--_fm-panel-gap);
         }
     }
 }

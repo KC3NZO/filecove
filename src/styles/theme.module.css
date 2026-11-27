@@ -16,6 +16,18 @@
  * `color-scheme: light dark` follows the system, and one that sets `dark` on an element gets a
  * dark component inside it. Without one, it's light.
  */
+/*
+ * The panels' gap is added to other lengths (the content's least widths), and math functions take
+ * no unitless 0 as a length, so an app's `--fm-panel-gap: 0` would drop them. Registered as a
+ * length, it's worked out to `0px` first. Firefox has `@property` from 128, so before it the gap
+ * needs its unit, as the docs write it.
+ */
+@property --_fm-panel-gap {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 6px;
+}
+
 .theme {
     /* The accent: selection, focus rings, the main button of a dialog. */
     --_fm-primary: var(--fm-primary, light-dark(#1976d2, #90caf9));
@@ -95,6 +107,16 @@
 
     /* One step of the corners' roundness; parts take a few of them. */
     --_fm-radius: var(--fm-radius, 4px);
+
+    /*
+     * The window's panels, set as cards on its background: the content, the docked properties, the
+     * upload, download and transfer panels, a media library and its docked selected column. The gap
+     * is the space between them and the root's edges, and the radius their corners, three of
+     * `--fm-radius` unless set. Both at 0 put the panels edge to edge, square, for an app that sets
+     * them apart with lines rather than tone, drawn on their stable class names.
+     */
+    --_fm-panel-gap: var(--fm-panel-gap, 6px);
+    --_fm-panel-radius: var(--fm-panel-radius, calc(var(--_fm-radius) * 3));
 
     --_fm-shadow-1: var(
         --fm-shadow-1,

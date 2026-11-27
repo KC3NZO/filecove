@@ -2,6 +2,9 @@
  * The edge of a docked panel, which resizes it: a strip along the panel's side, wider on a touch
  * screen, showing a grip as it's pointed at, held, dragged or focused. It sits over the gap beside
  * the panel, or on the boundary where there's none, so it hardly takes a scrollbar's place.
+ *
+ * On the start side, over the gap before the panel, up to 6px of it, and over the panel itself
+ * for the rest, so with the panels' gap at 0 it lies inside the panel, off the content's scrollbar.
  */
 .start {
     position: absolute;
@@ -13,7 +16,7 @@
     touch-action: none;
     user-select: none;
     outline: none;
-    inset-inline-start: -6px;
+    inset-inline-start: calc(-1 * min(var(--_fm-panel-gap), 6px));
 
     &::after {
         content: "";

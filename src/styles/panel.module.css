@@ -5,7 +5,7 @@
 .panel {
     flex-shrink: 0;
     overflow: hidden;
-    border-radius: calc(var(--_fm-radius) * 3);
+    border-radius: var(--_fm-panel-radius);
     background-color: var(--_fm-surface);
 }
 

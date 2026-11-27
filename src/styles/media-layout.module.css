@@ -41,9 +41,9 @@
         z-index: auto;
         flex-shrink: 0;
         width: 320px;
-        margin-block: 6px;
-        margin-inline-end: 6px;
-        border-radius: calc(var(--_fm-radius) * 3);
+        margin-block: var(--_fm-panel-gap);
+        margin-inline-end: var(--_fm-panel-gap);
+        border-radius: var(--_fm-panel-radius);
         box-shadow: none;
 
         &[data-empty="true"] {

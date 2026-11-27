@@ -62,7 +62,7 @@ export const RESIZE_STEP = 16;
  * the frame adds. The panels give way before the content does: the properties first, then the
  * sidebar (see "Resizing the docked panels" in `file-manager.md`). With both panels at their
  * widest the content still has its room in a root 1400px wide: 360 + 480 for the panels, 540 for
- * the content and 12 for the margins between them.
+ * the content and 12 for the margins between them, two of the panels' default gap (`--fm-panel-gap`).
  */
 export const CONTENT_ROOM = 540;
 

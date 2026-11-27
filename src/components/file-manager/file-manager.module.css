@@ -64,9 +64,9 @@
     flex-direction: column;
     flex: 1;
     min-height: 0;
-    margin-inline: 6px;
-    margin-bottom: 6px;
-    border-radius: calc(var(--_fm-radius) * 3);
+    margin-inline: var(--_fm-panel-gap);
+    margin-bottom: var(--_fm-panel-gap);
+    border-radius: var(--_fm-panel-radius);
     overflow: hidden;
     background-color: var(--_fm-surface);
 
@@ -74,7 +74,7 @@
         margin-inline-start: 0;
 
         [data-sidebar-hidden="true"] & {
-            margin-inline-start: 6px;
+            margin-inline-start: var(--_fm-panel-gap);
         }
     }
 
@@ -102,14 +102,14 @@
  * never cover the files.
  */
 .taskPanel {
-    margin-inline: 6px;
-    margin-bottom: 6px;
+    margin-inline: var(--_fm-panel-gap);
+    margin-bottom: var(--_fm-panel-gap);
 
     @container file-manager (min-width: 900px) {
         margin-inline-start: 0;
 
         [data-sidebar-hidden="true"] & {
-            margin-inline-start: 6px;
+            margin-inline-start: var(--_fm-panel-gap);
         }
     }
 }
@@ -122,9 +122,9 @@
  * widest unless there's room for them and the content.
  *
  * What the content keeps beside the docked panels is `CONTENT_ROOM` (540px, the styles' constants)
- * with the margins around it: its own end margin, 6px, and the start one too, 12px in all, while
- * the sidebar doesn't dock beside it, which takes it otherwise. Beside the docked properties, their
- * least width (`PROPERTIES_MIN_WIDTH`, 240px) and their end margin, 6px, come on top.
+ * with the margins around it: its own end margin, a panel gap, and the start one too, two in all,
+ * while the sidebar doesn't dock beside it, which takes it otherwise. Beside the docked properties,
+ * their least width (`PROPERTIES_MIN_WIDTH`, 240px) and their end margin, a gap, come on top.
  */
 .main {
     display: flex;
@@ -133,19 +133,19 @@
     min-width: 0;
 
     @container file-manager (min-width: 900px) {
-        min-width: calc(540px + 6px);
+        min-width: calc(540px + var(--_fm-panel-gap));
 
         [data-sidebar-hidden="true"] & {
-            min-width: calc(540px + 12px);
+            min-width: calc(540px + 2 * var(--_fm-panel-gap));
         }
     }
 
     @container file-manager (min-width: 1100px) {
         &[data-properties-shown="true"] {
-            min-width: calc(540px + 6px + 240px + 6px);
+            min-width: calc(540px + 240px + 2 * var(--_fm-panel-gap));
 
             [data-sidebar-hidden="true"] & {
-                min-width: calc(540px + 12px + 240px + 6px);
+                min-width: calc(540px + 240px + 3 * var(--_fm-panel-gap));
             }
         }
     }
@@ -167,10 +167,10 @@
     isolation: isolate;
 
     @container file-manager (min-width: 900px) {
-        min-width: calc(540px + 6px);
+        min-width: calc(540px + var(--_fm-panel-gap));
 
         [data-sidebar-hidden="true"] & {
-            min-width: calc(540px + 12px);
+            min-width: calc(540px + 2 * var(--_fm-panel-gap));
         }
     }
 }

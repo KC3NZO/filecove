@@ -28,7 +28,7 @@
         outline: 2px solid;
         outline-color: var(--_fm-primary);
         outline-offset: -2px;
-        border-radius: calc(var(--_fm-radius) * 3);
+        border-radius: var(--_fm-panel-radius);
     }
 }
 
