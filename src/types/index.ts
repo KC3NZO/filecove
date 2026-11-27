@@ -27,6 +27,7 @@ export type {
     PropertyGroup,
     PropertyValue,
     PropertyValues,
+    ReplaceOptions,
     RestoreOptions,
     SearchMatch,
     SearchOptions,

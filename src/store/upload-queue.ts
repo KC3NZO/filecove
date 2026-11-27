@@ -53,6 +53,8 @@ interface FileStep {
     tried?: boolean;
     /** What the adapter resolved with once it's sent, when it said anything. */
     result?: UploadResult;
+    /** The entry whose file it's put in place of, through the adapter's `replace`; none for an upload. */
+    replaces?: FileEntry;
 }
 
 /**
@@ -346,6 +348,7 @@ export const createUploadQueue = (
                 entry: step.result?.entry,
                 existing: step.result?.existing,
                 trail: step.result?.trail,
+                replaces: step.replaces,
             };
         }
 
@@ -549,6 +552,32 @@ export const createUploadQueue = (
                     return;
                 }
 
+                const progress = (loaded: number, total: number) => {
+                    if (owns() && total > 0) {
+                        step.progress = Math.min(Math.max(loaded / total, 0), 1);
+                        show(job);
+                        notify();
+                    }
+                };
+
+                // A file put in an asset's place keeps the asset's name and id, so there's no name to
+                // check nor anything for it to clash with.
+                if (step.replaces) {
+                    if (!adapter.replace) {
+                        throw new Error("Not supported here.");
+                    }
+
+                    const replaced = await adapter.replace(step.replaces, step.file, {
+                        signal,
+                        values: job.item.values,
+                        onProgress: progress,
+                    });
+
+                    step.result = replaced ? { entry: replaced } : undefined;
+
+                    return;
+                }
+
                 if (!adapter.upload) {
                     throw new Error("Not supported here.");
                 }
@@ -575,13 +604,7 @@ export const createUploadQueue = (
                     signal,
                     conflict,
                     values: job.item.values,
-                    onProgress: (loaded, total) => {
-                        if (owns() && total > 0) {
-                            step.progress = Math.min(Math.max(loaded / total, 0), 1);
-                            show(job);
-                            notify();
-                        }
-                    },
+                    onProgress: progress,
                 });
 
                 step.result = uploadResultOf(sent);
@@ -746,6 +769,42 @@ export const createUploadQueue = (
             notify();
 
             return ids;
+        },
+
+        /**
+         * Queues a file to be put in `entry`'s place through `adapter`, which replaces files, as an
+         * upload of its own, shown, cancelled and tried again as any is, and returns its id. `folder`
+         * is the one the entry is in, listed again as it ends. `values`, what a media manager's
+         * library's upload form held, goes to the adapter with it.
+         */
+        replace(
+            adapter: FileAdapter,
+            folder: FolderRef,
+            entry: FileEntry,
+            file: File,
+            values?: Readonly<Record<string, unknown>>,
+        ) {
+            const step: FileStep = { kind: "file", file, state: "waiting", replaces: entry };
+            const id = nextId++;
+
+            enqueue(
+                { ...blank(), files: [step], ready: [step], size: file.size },
+                {
+                    kind: "file",
+                    id,
+                    file,
+                    adapter,
+                    folder,
+                    conflict: "replace",
+                    values,
+                    status: "queued",
+                    replaces: entry,
+                },
+            );
+            pump();
+            notify();
+
+            return id;
         },
 
         /**

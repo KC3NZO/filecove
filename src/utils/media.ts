@@ -22,6 +22,7 @@ import type {
     MediaUploadCheck,
     RefusedName,
     ToolbarGroup,
+    UploadItem,
     UploadPlace,
 } from "../types";
 
@@ -109,6 +110,53 @@ export const checkMediaUpload = (
     });
 
     return { files: sent, refused: files.filter((file) => !acceptsFile(patterns, file)), folders, misnamed };
+};
+
+/**
+ * Sorts a file picked to take an asset's place before it's sent, as an upload's are: one of a type its
+ * library doesn't take (`acceptUploads`) is left out. Its name isn't checked, as the asset keeps its
+ * own, or takes the new file's, as its backend decides.
+ */
+export const checkReplacement = (section: MediaSection, file: File): MediaUploadCheck => {
+    const taken = acceptsFile(uploadPatterns(section), file);
+
+    return { files: taken ? [file] : [], refused: taken ? [] : [file], folders: [], misnamed: [] };
+};
+
+/**
+ * The assets an adapter's files are being put in place of (`FileAdapter.replace`), by their ids, with
+ * the line and the bar their tiles and views show, as the backend's work on an asset usable meanwhile
+ * shows, since the asset stays as it was until the new file is in: waiting or being sent, with how
+ * far along once the adapter says.
+ */
+export const replacementsOf = (
+    items: readonly UploadItem[],
+    adapter: FileAdapter,
+    { text, formatPercent }: Pick<Locale, "text" | "formatPercent">,
+): ReadonlyMap<string, AssetHold> => {
+    const working = new Map<string, AssetHold>();
+
+    items.forEach((item) => {
+        if (
+            item.kind === "file" &&
+            item.replaces &&
+            item.adapter === adapter &&
+            (item.status === "queued" || item.status === "uploading")
+        ) {
+            const { progress } = item;
+
+            working.set(item.replaces.id, {
+                status: "processing",
+                progress,
+                text:
+                    progress === undefined
+                        ? text.mediaReplacing
+                        : joinIsolated([text.mediaReplacing, formatPercent(progress)]),
+            });
+        }
+    });
+
+    return working;
 };
 
 /**

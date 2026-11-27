@@ -33,6 +33,7 @@ import { countLimit } from "../../utils/limits";
 import {
     byDate,
     checkMediaUpload,
+    checkReplacement,
     chooseHeldBy,
     groupPicksOf,
     groupRule,
@@ -42,6 +43,7 @@ import {
     mediaToolbarGroups,
     NO_GROUP_PICKS,
     pickFormOf,
+    replacementsOf,
     uploadPlaceName,
     uploadPlaceOf,
     withState,
@@ -267,10 +269,19 @@ interface Viewing {
 interface UploadStep {
     key: number;
     sectionId: string;
-    /** The level they go into, as it was when they were given. */
+    /** The level they go into, as it was when they were given; for a replacement, the one its asset is in. */
     into: { id: string; name: string };
     check: MediaUploadCheck;
     form: MediaUploadForm | null;
+    /** The asset shown whose file the one given is to take the place of, over its view; none for an upload. */
+    replaces?: Replacing;
+}
+
+/** An asset whose file is to be replaced, as it was asked for from its view, with the groups it's at. */
+interface Replacing {
+    sectionId: string;
+    entry: FileEntry;
+    among: readonly FileEntry[];
 }
 
 /** An asset of a library being asked what's to be made of it, with what can be asked as it opened. */
@@ -342,6 +353,12 @@ interface Arrival {
     entryId: string;
     placed?: UploadPlace;
 }
+
+/** The level an asset whose file is replaced is at, which the panel's row names and is listed again. */
+const levelOfReplaced = ({ among }: Replacing, library: MediaSection) => ({
+    id: among.at(-1)?.id ?? library.rootId,
+    name: among.at(-1)?.name ?? library.label,
+});
 
 const NO_ENTRIES: FileEntry[] = [];
 const NO_IDS: ReadonlySet<string> = new Set();
@@ -716,6 +733,9 @@ const MediaFrame = ({
     const arrivalCount = useRef(0);
     const pickerRef = useRef<HTMLInputElement>(null);
     const uploadButtonRef = useRef<HTMLButtonElement>(null);
+    // The file picker for a file to take an asset's place, and the asset it was opened for.
+    const replacePickerRef = useRef<HTMLInputElement>(null);
+    const replaceTarget = useRef<Replacing | null>(null);
     const [processStep, setProcessStep] = useState<ProcessStep | null>(null);
 
     const { chosenOverlay, setChosenOverlay, docked, frameRef, chosenRef, openerRef, closeChosen } =
@@ -1011,6 +1031,17 @@ const MediaFrame = ({
     const uploads = useUploadQueue(relist, text.keptBothName);
 
     useLayoutEffect(() => uploads.queue.setMaxActive(uploadLimit), [uploads.queue, uploadLimit]);
+
+    // The assets of the open library whose files are being replaced, which their tiles and views show
+    // as its backend's work on one usable meanwhile is shown, over it, as that's what's under way.
+    const replacing = useMemo(
+        () => replacementsOf(uploads.items, sectionAdapter, { text, formatPercent }),
+        [uploads.items, sectionAdapter, text, formatPercent],
+    );
+    const shownWorks = useMemo(
+        () => (replacing.size === 0 ? works : new Map([...works, ...replacing])),
+        [works, replacing],
+    );
 
     // Whether the open level can be changed, as far as its listing and the group's own entry say.
     const writable = allows("write", state?.permissions, openGroup?.permissions);
@@ -2067,6 +2098,72 @@ const MediaFrame = ({
         [section, takesFiles, sectionAdapter, folderId, levelName, sendUpload, setViewing],
     );
 
+    // Puts a file in an asset's place, an upload of its own, with what its library's upload form held.
+    // One still being put in that asset's place is called off, as the file picked last is the one wanted.
+    const sendReplace = useCallback(
+        (target: Replacing, file: File, values: Readonly<Record<string, unknown>> | undefined) => {
+            const library = sectionsById.get(target.sectionId);
+
+            if (!library) {
+                return;
+            }
+
+            const served = adapterOf(library);
+            const folder = levelOfReplaced(target, library);
+
+            uploads.queue.getItems().forEach((item) => {
+                if (
+                    item.kind === "file" &&
+                    item.adapter === served &&
+                    item.replaces?.id === target.entry.id &&
+                    (item.status === "queued" || item.status === "uploading")
+                ) {
+                    uploads.queue.cancel(item.id);
+                }
+            });
+
+            const id = uploads.queue.replace(served, folder, target.entry, file, values);
+            const level: UploadLevel = { sectionId: library.id, folderId: folder.id, trail: target.among };
+
+            setUploadLevels((previous) => new Map([...previous, [id, level]]));
+        },
+        [sectionsById, adapterOf, uploads.queue],
+    );
+
+    // A file picked to take the place of the asset shown: checked first, and sent at once when there's
+    // nothing to ask or say; otherwise the step shows over the asset's view, as the upload step does
+    // over the library.
+    const askReplace = useCallback(
+        (file: File) => {
+            const target = replaceTarget.current;
+            const library = target && sectionsById.get(target.sectionId);
+
+            if (!target || !library) {
+                return;
+            }
+
+            const check = checkReplacement(library, file);
+            const form = check.files.length > 0 ? (library.uploadForm?.(check.files, target.entry) ?? null) : null;
+
+            if (check.files.length > 0 && !form) {
+                sendReplace(target, file, undefined);
+
+                return;
+            }
+
+            uploadStepCount.current += 1;
+            setUploadStep({
+                key: uploadStepCount.current,
+                sectionId: library.id,
+                into: levelOfReplaced(target, library),
+                check,
+                form,
+                replaces: target,
+            });
+        },
+        [sectionsById, sendReplace],
+    );
+
     // Leaves the upload step, the focus going to Upload when the step had it.
     const closeUploadStep = useCallback(() => {
         const step = panelRef.current?.querySelector("section");
@@ -2078,7 +2175,13 @@ const MediaFrame = ({
         setUploadStep(null);
     }, []);
 
-    const shownStep = uploadStep && uploadStep.sectionId === sectionId ? uploadStep : null;
+    // A file picked to take an asset's place is asked about over that asset's view, while it's shown.
+    const shownStep =
+        uploadStep &&
+        uploadStep.sectionId === sectionId &&
+        (!uploadStep.replaces || uploadStep.replaces.entry.id === viewed?.entry.id)
+            ? uploadStep
+            : null;
     // The move step, over the asset shown, or over the library for what's selected at the level open.
     const shownMove =
         moveStep &&
@@ -2117,7 +2220,8 @@ const MediaFrame = ({
             const { id, status, entryId } = item;
             const level = uploadLevels.get(id);
 
-            if (status !== "done" || arrivedRef.current.has(id)) {
+            // A file put in an asset's place arrives nowhere, the asset being where it was.
+            if (status !== "done" || arrivedRef.current.has(id) || (item.kind === "file" && item.replaces)) {
                 return;
             }
 
@@ -2164,6 +2268,24 @@ const MediaFrame = ({
             );
         }
     }, [uploads.items, uploadLevels, sectionsById, announce, text]);
+
+    // A file put in an asset's place: what was said of the asset's processing no longer stands, as it
+    // may have failed, nor what's kept of its details, and every library on its adapter is listed again,
+    // so what's made of the new file is followed from its listing, and its picture, its view and its
+    // picks follow it. Said, as the focus stays where it was.
+    useEffect(() => {
+        uploads.items.forEach((item) => {
+            if (item.kind !== "file" || !item.replaces || item.status !== "done" || arrivedRef.current.has(item.id)) {
+                return;
+            }
+
+            arrivedRef.current.add(item.id);
+            forgetStates(item.adapter, [item.replaces.id]);
+            propertiesCache.forgetDetails(item.replaces, item.adapter);
+            relistAll(item.adapter, [item.folder.id]);
+            announce(text.mediaReplaceDone(isolate(item.replaces.name)));
+        });
+    }, [uploads.items, forgetStates, propertiesCache, relistAll, announce, text]);
 
     // Once the open library lists what arrived, its tile takes the place of the upload's, and while
     // the app takes a choice, it's selected, as a media picker does: added to what's selected, or
@@ -2276,6 +2398,7 @@ const MediaFrame = ({
 
             return (
                 item.kind === "file" &&
+                !item.replaces &&
                 level?.sectionId === sectionId &&
                 level.folderId === folderId &&
                 (item.status === "queued" || item.status === "uploading" || waiting.has(item.id))
@@ -2308,11 +2431,13 @@ const MediaFrame = ({
     );
 
     // What the backend had already, or put in another group, opens where it is, as a pick's "Show in
-    // library" does, while its library is there and served by the adapter it went through.
+    // library" does, and so does an asset whose file was replaced, while its library is there and served
+    // by the adapter it went through.
     const canShowUpload = useCallback(
         (item: UploadItem) => {
             const level = uploadLevels.get(item.id);
-            const library = level?.placed && sectionsById.get(level.sectionId);
+            const replaced = item.kind === "file" && !!item.replaces;
+            const library = level && (level.placed || replaced) && sectionsById.get(level.sectionId);
 
             return !!library && adapterOf(library) === item.adapter;
         },
@@ -2323,12 +2448,16 @@ const MediaFrame = ({
         (item: UploadItem) => {
             const level = uploadLevels.get(item.id);
             const library = level && sectionsById.get(level.sectionId);
+            const replaced = item.kind === "file" ? item.replaces : undefined;
+            const place = replaced
+                ? { entry: item.kind === "file" && item.entry ? item.entry : replaced, among: level?.trail ?? NO_TRAIL }
+                : level?.placed;
 
-            if (!level?.placed || !library || !canShowUpload(item)) {
+            if (!level || !place || !library || !canShowUpload(item)) {
                 return;
             }
 
-            const { entry, among } = level.placed;
+            const { entry, among } = place;
 
             // Another level, so what was selected while browsing goes, as it was for acting where it was.
             if (browsing && !(library.id === sectionId && sameTrail(among, trail))) {
@@ -2459,10 +2588,14 @@ const MediaFrame = ({
         [viewedEntry, viewedGroup, groupPicks, section, text, formatPercent, selectedIds, refusedNow, viewedTrail],
     );
 
-    // The backend's work on it while it can be chosen all the same, which its view shows.
+    // The backend's work on it while it can be chosen all the same, which its view shows, or its file
+    // being replaced, which is what's under way.
     const viewedWork = useMemo(
-        () => (viewedEntry ? workOf(viewedEntry, { text, formatPercent }) : undefined),
-        [viewedEntry, text, formatPercent],
+        () =>
+            viewedEntry
+                ? (replacing.get(viewedEntry.id) ?? workOf(viewedEntry, { text, formatPercent }))
+                : undefined,
+        [viewedEntry, replacing, text, formatPercent],
     );
 
     // What can be asked of the asset shown: its library's process form for it, where its adapter
@@ -2492,6 +2625,18 @@ const MediaFrame = ({
         viewedChangeable &&
         allows("move", viewedEntry.permissions) &&
         (viewedTrail.length > 0 || leveled.some((entry) => isGroup(entry) && entry.id !== viewedEntry.id));
+
+    // Whether the asset shown can have its file replaced: its adapter replaces files, and its library
+    // takes files and can be changed where it is, as an upload into that level would need, and the
+    // asset's own permissions allow writing it, as they would a file's being replaced by an upload.
+    const viewedReplaceable =
+        !!viewedEntry &&
+        !viewedGroup &&
+        !!section &&
+        !!sectionAdapter.replace &&
+        viewedChangeable &&
+        takesUploads(section) &&
+        allows("write", viewedEntry.permissions);
 
     const shownProcess =
         processStep && processStep.sectionId === sectionId && processStep.entry.id === viewedEntry?.id
@@ -3544,6 +3689,23 @@ const MediaFrame = ({
                             askUpload({ files, folders: [] });
                         }}
                     />
+                    <input
+                        ref={replacePickerRef}
+                        type="file"
+                        hidden
+                        tabIndex={-1}
+                        accept={typeof section?.acceptUploads === "string" ? section.acceptUploads : undefined}
+                        onChange={(event) => {
+                            const [file] = Array.from(event.target.files ?? []);
+
+                            // Emptied, so picking the same file again still changes it.
+                            event.target.value = "";
+
+                            if (file) {
+                                askReplace(file);
+                            }
+                        }}
+                    />
                     <div
                         ref={panelRef}
                         className={styles.panel}
@@ -3613,7 +3775,7 @@ const MediaFrame = ({
                                     label={levelName}
                                     selectedIds={selectedIds}
                                     holds={holds}
-                                    works={works}
+                                    works={shownWorks}
                                     groupChecks={groupPicks.checks}
                                     full={full}
                                     multiple={multiple}
@@ -3703,7 +3865,19 @@ const MediaFrame = ({
                                         ? () => setMoveStep({ sectionId: section.id, entries: [viewed.entry] })
                                         : undefined
                                 }
-                                covered={!!shownProcess || !!shownMove || !!shownEdit}
+                                onReplace={
+                                    viewedReplaceable
+                                        ? () => {
+                                              replaceTarget.current = {
+                                                  sectionId: section.id,
+                                                  entry: viewed.entry,
+                                                  among: viewedTrail,
+                                              };
+                                              replacePickerRef.current?.click();
+                                          }
+                                        : undefined
+                                }
+                                covered={!!shownProcess || !!shownMove || !!shownEdit || !!shownStep}
                                 deletable={viewedDeletable}
                                 onDeleted={() => assetDeleted(viewed.entry, viewed.index)}
                                 onDeleteLeft={() => relistAll(sectionAdapter)}
@@ -3788,10 +3962,19 @@ const MediaFrame = ({
                                 adapter={sectionAdapter}
                                 check={shownStep.check}
                                 form={shownStep.form}
-                                onCancel={closeUploadStep}
+                                replacing={shownStep.replaces?.entry}
+                                // Over an asset's view, whose button takes the focus back as it shows again.
+                                onCancel={shownStep.replaces ? () => setUploadStep(null) : closeUploadStep}
                                 onUpload={(values) => {
-                                    sendUpload(section, shownStep.into, shownStep.check.files, values);
-                                    closeUploadStep();
+                                    const { replaces, check } = shownStep;
+
+                                    if (replaces) {
+                                        check.files.forEach((file) => sendReplace(replaces, file, values));
+                                        setUploadStep(null);
+                                    } else {
+                                        sendUpload(section, shownStep.into, check.files, values);
+                                        closeUploadStep();
+                                    }
                                 }}
                             />
                         )}

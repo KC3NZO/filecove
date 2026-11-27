@@ -1165,6 +1165,40 @@ export const createMockAdapter = (
                     }),
                 ),
 
+        // A file put in an entry's place, its name and id staying, sent as an upload is and refused as
+        // one would be: a file that can't be changed, one with "fail" in its name, and one of a kind
+        // the backend doesn't take. Its node takes the file's bytes, size, type and a new date.
+        replace: (entry, file, { signal, onProgress }) =>
+            Promise.resolve()
+                .then(() => {
+                    locateChangeable(entry);
+
+                    if (/fail/i.test(file.name)) {
+                        throw new Error(`The server refused "${file.name}".`);
+                    }
+
+                    const refused = refuses?.(file);
+
+                    if (refused) {
+                        throw new Error(refused);
+                    }
+                })
+                .then(() =>
+                    transfer(signal, file.size, clamp((file.size / UPLOAD_SPEED) * 1000, UPLOAD_TIME), onProgress),
+                )
+                .then(() =>
+                    respond(signal, () => {
+                        const { parentId, node } = locateChangeable(entry);
+
+                        node.size = file.size;
+                        node.modified = new Date().toISOString();
+                        node.mimeType = file.type || node.mimeType;
+                        node.blob = file;
+
+                        return toEntry(parentId, node, false);
+                    }),
+                ),
+
         // An uploaded file is handed back as it was; the rest get contents made up from their names.
         // To download, or to copy into another adapter's folder, a file is handed over as bytes after
         // a simulated fetch at `DOWNLOAD_SPEED`, reporting progress as it goes, as an adapter fetching

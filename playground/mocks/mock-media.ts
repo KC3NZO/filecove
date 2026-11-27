@@ -922,6 +922,18 @@ const mediaBackend = (adapter: FileAdapter, readOnly = false): FileAdapter => ({
 
         return entry && listedAs(entry);
     },
+    // A new file in an asset's place is made into what it's delivered as again, from what the upload
+    // form held for it, as an upload is, and what was made of the old one goes: a poster taken from it,
+    // a piece of audio's transcript or evening out.
+    replace: async (entry, file, options) => {
+        const replaced = await adapter.replace?.(entry, file, options);
+
+        uploads.set(entry.id, { values: options.values ?? {}, at: Date.now() });
+        takenPosters.delete(entry.id);
+        audioJobs.delete(entry.id);
+
+        return replaced && listedAs(replaced);
+    },
     // Takes on what's asked of an asset already uploaded, which its process form held, refusing
     // nothing ticked, to see it refused: from now on its listing says it's being processed. A video
     // stops being streamed at once, and its poster is taken before this answers, as neither is long.
@@ -1302,6 +1314,12 @@ const withMedia = (adapter: FileAdapter, readOnly = false): FileAdapter => {
                 })),
             })) ?? Promise.resolve({ matches: [] }),
         process: (entry, values, options) => backend.process?.(stored(entry), values, options) ?? Promise.resolve(),
+        // The asset keeps the name it has here, whatever the new file is called.
+        replace: async (entry, file, options) => {
+            const replaced = await backend.replace?.(stored(entry), file, options);
+
+            return replaced && named(replaced);
+        },
         content: (entry, options) =>
             backend.content?.(stored(entry), options) ?? Promise.reject(new Error("No contents here.")),
         thumbnail: (entry, options) => backend.thumbnail?.(stored(entry), options) ?? Promise.resolve(null),

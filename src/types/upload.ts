@@ -45,6 +45,12 @@ export interface FileUploadItem extends UploadBase {
      * (`UploadResult.trail`), as it gave them: from a root or from above it.
      */
     trail?: readonly FolderRef[];
+    /**
+     * The asset whose file it's put in place of, through the adapter's `replace` rather than `upload`,
+     * as it was when that was asked for; `folder` is the one it's in. `entry` is what `replace`
+     * resolved with, when it said.
+     */
+    replaces?: FileEntry;
 }
 
 /** Something in a folder uploaded that failed: a file, or a folder with everything in it. */

@@ -49,6 +49,14 @@ export interface UploadLocaleText {
     uploadRetry: (fileName: string) => string;
     /** The button on an uploaded file or folder that shows it in the folder it went into. */
     uploadShow: (fileName: string) => string;
+    /**
+     * A file being put in an asset's place (`FileAdapter.replace`), in place of the folder it goes
+     * into, after " · ", while it waits, is sent or was cancelled; the row is named by the asset, and
+     * `fileName`, the new file's, comes isolated.
+     */
+    uploadReplacingWith: (fileName: string) => string;
+    /** The same, once the file is in the asset's place, after its size and " · ". */
+    uploadReplacedWith: (fileName: string) => string;
     /** A folder's status while what's in it is read, before its files are known. */
     uploadPreparing: string;
     /** A folder's status while it uploads: how many of its files are uploaded so far. */
@@ -1044,6 +1052,23 @@ export interface MediaManagerLocaleText
     mediaProcessUnavailable: string;
     /** Said once the adapter's `process` has taken an asset on, as the step closes; `name` comes isolated. */
     mediaProcessSent: (name: string) => string;
+    /** The asset view's button putting a new file in the asset's place (`FileAdapter.replace`). */
+    mediaReplaceFile: string;
+    /** The title of the step asking what's to be made of the new file; `name`, the asset's, comes isolated. */
+    mediaReplaceTitle: (name: string) => string;
+    /** The title of that step when the file picked is of a type the library doesn't take; `name` comes isolated. */
+    mediaReplaceRefusedTitle: (name: string) => string;
+    /** The step's list of the file about to take the asset's place. */
+    mediaReplaceNewFile: string;
+    /** The step's button sending it. */
+    mediaReplace: string;
+    /**
+     * An asset whose file is being replaced, on its tile and under its view's header, while the new
+     * file is sent; a percent follows after " · " once the adapter says how far along it is.
+     */
+    mediaReplacing: string;
+    /** Said once a new file is in an asset's place; `name`, the asset's, comes isolated. */
+    mediaReplaceDone: (name: string) => string;
     /** Over an upload form, its `validate` having refused it without saying why. */
     mediaUploadRefused: string;
     /** A pick's row, while its form isn't ready and doesn't say why (`MediaForm.ready`). */

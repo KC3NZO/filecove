@@ -11,7 +11,7 @@ import { FormFailure, MediaFormBody } from "./media-form";
 import MediaStep, { StepSend } from "./media-step";
 import styles from "./media-upload.module.css";
 
-import type { FileAdapter, MediaSection, MediaUploadCheck, MediaUploadForm } from "../../types";
+import type { FileAdapter, FileEntry, MediaSection, MediaUploadCheck, MediaUploadForm } from "../../types";
 
 interface MediaUploadProps {
     section: MediaSection;
@@ -23,6 +23,11 @@ interface MediaUploadProps {
     check: MediaUploadCheck;
     /** What the library asks of these files: its upload form, for them, or nothing. */
     form: MediaUploadForm | null;
+    /**
+     * The asset whose file the one given is to take the place of, from its view's Replace file, as it
+     * was asked for; undefined for an upload. Its way back goes to the asset.
+     */
+    replacing?: FileEntry;
     onCancel: () => void;
     /** Sends the files, with what the upload form holds; with no form, nothing. */
     onUpload: (values: Readonly<Record<string, unknown>> | undefined) => void;
@@ -33,9 +38,10 @@ interface MediaUploadProps {
  * about to go, what's left out and why, and the library's upload form for them, with Cancel and
  * Upload, held back while the form isn't ready and while its `validate` is answered, which refusing keeps
  * this open, saying why; or, with nothing left to send, why, with Close. Shown only when there's
- * something to ask or to say.
+ * something to ask or to say. Before a file is put in an asset's place (`replacing`), the same over the
+ * asset's view, with Replace.
  */
-const MediaUpload = ({ section, levelName, adapter, check, form, onCancel, onUpload }: MediaUploadProps) => {
+const MediaUpload = ({ section, levelName, adapter, check, form, replacing, onCancel, onUpload }: MediaUploadProps) => {
     const { text, describeAccepted, formatSize } = useLocale();
     const noteId = useId();
     const [values, setValues] = useState<Record<string, unknown>>(() => ({ ...form?.defaults }));
@@ -45,7 +51,7 @@ const MediaUpload = ({ section, levelName, adapter, check, form, onCancel, onUpl
     const types = patterns ? describeAccepted(patterns) : "";
     const library = isolate(section.label);
     const sending = files.length > 0;
-    const params = { files, section, adapter, values, setValues, errors, index: 0, sending: checking };
+    const params = { files, replacing, section, adapter, values, setValues, errors, index: 0, sending: checking };
     const ready = form?.ready?.(params) ?? true;
 
     // Leaving while it's being checked stops that, and nothing has gone.
@@ -62,14 +68,16 @@ const MediaUpload = ({ section, levelName, adapter, check, form, onCancel, onUpl
         }
     };
 
-    const title = sending
-        ? text.uploadTitle(files.length, isolate(files[0].name), isolate(levelName))
-        : refused.length + misnamed.length > 0
-          ? text.uploadFailedTitle(
-                refused.length + folders.length + misnamed.length,
-                isolate((refused[0] ?? misnamed[0]).name),
-            )
-          : text.uploadFoldersFailedTitle(folders.length, isolate(folders[0]?.name ?? ""));
+    const title = replacing
+        ? (sending ? text.mediaReplaceTitle : text.mediaReplaceRefusedTitle)(isolate(replacing.name))
+        : sending
+          ? text.uploadTitle(files.length, isolate(files[0].name), isolate(levelName))
+          : refused.length + misnamed.length > 0
+            ? text.uploadFailedTitle(
+                  refused.length + folders.length + misnamed.length,
+                  isolate((refused[0] ?? misnamed[0]).name),
+              )
+            : text.uploadFoldersFailedTitle(folders.length, isolate(folders[0]?.name ?? ""));
 
     const notes = [
         folders.length > 0 &&
@@ -85,7 +93,7 @@ const MediaUpload = ({ section, levelName, adapter, check, form, onCancel, onUpl
     return (
         <MediaStep
             title={title}
-            backLabel={text.mediaBackToLibrary(levelName)}
+            backLabel={replacing ? text.mediaBackToAsset(isolate(replacing.name)) : text.mediaBackToLibrary(levelName)}
             onBack={leave}
             note={sending && typeof ready === "string" ? ready : undefined}
             noteId={noteId}
@@ -100,7 +108,7 @@ const MediaUpload = ({ section, levelName, adapter, check, form, onCancel, onUpl
                             describedBy={typeof ready === "string" && ready ? noteId : undefined}
                             onClick={upload}
                         >
-                            {text.upload}
+                            {replacing ? text.mediaReplace : text.upload}
                         </StepSend>
                     </>
                 ) : (
@@ -121,7 +129,7 @@ const MediaUpload = ({ section, levelName, adapter, check, form, onCancel, onUpl
                 </div>
             )}
             {sending && (
-                <ul aria-label={text.mediaUploadFiles} className={styles.list}>
+                <ul aria-label={replacing ? text.mediaReplaceNewFile : text.mediaUploadFiles} className={styles.list}>
                     {files.map((file, index) => (
                         <li key={index} className={styles.file}>
                             <FileTypeIcon fileName={file.name} size={24} />

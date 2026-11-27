@@ -404,6 +404,21 @@ export interface UploadOptions extends OperationOptions {
     values?: Readonly<Record<string, unknown>>;
 }
 
+/** Passed to `replace`. */
+export interface ReplaceOptions extends OperationOptions {
+    /**
+     * Reports how much of the file has been sent, as `upload`'s does. Calling it is optional; without
+     * it the file shows as being sent with no figure.
+     */
+    onProgress: (loaded: number, total: number) => void;
+    /**
+     * What the library's upload form held as the user sent the file, as `upload` is handed it, the
+     * form being asked of the new file too (`MediaSection.uploadForm`, told the asset it replaces).
+     * Undefined where the library asks nothing of it.
+     */
+    values?: Readonly<Record<string, unknown>>;
+}
+
 /** Passed to `content`. */
 export interface ContentOptions {
     /**
@@ -717,6 +732,19 @@ export interface FileAdapter {
      * when it's too large or not allowed.
      */
     upload?(file: File, folderId: string, options: UploadOptions): Promise<FileEntry | UploadResult | void>;
+    /**
+     * Puts a new file in an asset's place, from the media manager's asset view: the asset stays, with
+     * its id, its properties and wherever it's used, and only its file changes, as a photo used by
+     * twenty products is replaced once for all of them. The file is checked against the library's
+     * `acceptUploads` first, and its `uploadForm` asked of it (`values`). Sent as `upload` is, with
+     * its progress, cancel and Try again in the upload panel. Resolve with the entry as it now is, when the
+     * backend has it at hand; either way the library is listed again, so list the asset with
+     * `FileEntry.processing` while what's made from the new file is being made, and it's followed as
+     * an upload's is. Whether the asset keeps its name or takes the new file's is the backend's call.
+     * The id has to stay, or what's kept of the asset by it is lost. Reject with an `Error` to show its
+     * message beside the file in the upload panel. Without it, nothing is offered.
+     */
+    replace?(entry: FileEntry, file: File, options: ReplaceOptions): Promise<FileEntry | void>;
     /**
      * Says where a file's contents are, for the preview or to download it (`purpose`): a URL to load
      * them from, or the bytes. For the preview, a URL is used as it is, in an `<img>`, `<video>`,
