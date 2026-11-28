@@ -9,7 +9,7 @@ npm install filecove
 
 filecove needs **React 19** and React DOM 19, as peer dependencies. It brings `@base-ui/react` and `@react-symbols/icons` with it.
 
-It's published as ES modules only. Its type declarations resolve with TypeScript's `moduleResolution` set to `"bundler"`, which Vite and Next.js use; `"node16"` and `"nodenext"` aren't supported yet.
+It's published as ES modules only. Its type declarations resolve with TypeScript's `moduleResolution` set to `"bundler"`, which Vite and Next.js use, `"node16"` or `"nodenext"`.
 
 ## Import the stylesheet
 
@@ -136,6 +136,8 @@ const adapter: FileAdapter = {
 A complete adapter over a REST API is in [recipes/rest-adapter.md](recipes/rest-adapter.md).
 
 ## Things that cost the most time
+
+In development, the console warns about the first and last of these, and about a missing stylesheet or a root with no height. Your production build carries none of those checks.
 
 - **Keep `adapter` stable.** Define it at module scope, or in `useMemo`. When the `adapter` prop changes to another object, every section it serves goes back to its root and its saved listings are dropped, as another adapter's ids may mean something else. A new adapter each render resets the file manager on every render.
 - **Dates are `Date` objects.** `modifiedAt`, `createdAt` and `trashedAt` are `Date`s, not strings. Convert what your API sends.
