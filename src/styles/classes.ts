@@ -194,11 +194,15 @@ export const fmClasses = {
     mediaFields: "fm-media-fields",
     /** One field among them. */
     mediaField: "fm-media-field",
+    /** The fields of Edit fields…, changing what's selected while browsing together. */
+    mediaEditFields: "fm-media-edit-fields",
+    /** One field among them, its checkbox and, while it's ticked (`data-changed`), its control. */
+    mediaEditField: "fm-media-edit-field",
     /** The bar to choose with, at the media manager's foot. */
     mediaChooseBar: "fm-media-choose-bar",
     /**
      * The bar of what's selected while the media manager is browsing, at the library's foot: its count,
-     * Move to… and Delete, or the question before deleting it, `data-confirming` meanwhile.
+     * Edit fields…, Move to… and Delete, or the question before deleting it, `data-confirming` meanwhile.
      */
     mediaSelectionBar: "fm-media-selection-bar",
     /** The picker's foot. */

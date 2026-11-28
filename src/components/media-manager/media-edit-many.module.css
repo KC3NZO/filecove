@@ -1,0 +1,99 @@
+/* The groups set apart by a rule above each, as `MediaFields`' are, the first by the hint above it. */
+.groups {
+    display: flex;
+    flex-direction: column;
+}
+
+.group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-block: 12px;
+    border-top: 1px solid;
+    border-color: var(--_fm-divider);
+
+    &:first-child {
+        border-top: 0;
+        padding-top: 0;
+    }
+}
+
+.groupTitle {
+    padding-block-end: 4px;
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+/* The checkbox, the label after it, and what they hold now at the end of the line. */
+.head {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+}
+
+.label {
+    flex-shrink: 0;
+    max-width: 60%;
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+}
+
+.required {
+    color: var(--_fm-error);
+}
+
+.summary {
+    flex: 1;
+    min-width: 0;
+    padding-inline-start: 12px;
+    text-align: end;
+}
+
+/*
+ * Under the label, in line with it rather than the checkbox, so it reads as that field's, and fading in
+ * as it's ticked, the field opening as a form's does.
+ */
+.editor {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-inline-start: 40px;
+    padding-block-end: 6px;
+    animation: open 160ms ease-out;
+}
+
+@keyframes open {
+    from {
+        opacity: 0;
+        translate: 0 -4px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .editor {
+        animation: none;
+    }
+}
+
+.mode {
+    align-self: flex-start;
+    min-width: 10rem;
+}
+
+.checkRow {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.own {
+    min-width: 0;
+}

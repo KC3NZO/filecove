@@ -316,6 +316,39 @@ export interface DeleteOptions extends OperationOptions {
     onEntryDone: (entry: FileEntry) => void;
 }
 
+/**
+ * What Edit fields… changes of several entries at once, by the definitions' `field`, for
+ * `updateManyProperties`: the same for every one of them. A field left out of all three is left as
+ * each entry has it.
+ */
+export interface PropertyChanges {
+    /**
+     * Values put in place of what each entry holds, as `updateProperties` takes them (see
+     * `PropertyValues`): a string, a number, a boolean, a date as an ISO string, or a list of them, and
+     * `null` for one cleared, which JSON keeps. Without `updateManyProperties`, `updateProperties` is
+     * handed the same, with each list it changes as that entry's now are.
+     */
+    values: PropertyValues;
+    /**
+     * Items added to a list (a definition with `multiple`) of each entry, those it holds already left
+     * as they are, as tags are added to several in one go.
+     */
+    added: Readonly<Record<string, readonly unknown[]>>;
+    /** Items taken out of a list of each entry, those it doesn't hold left out. */
+    removed: Readonly<Record<string, readonly unknown[]>>;
+}
+
+/** Passed to `updateManyProperties`. */
+export interface UpdateManyOptions extends OperationOptions {
+    /**
+     * Reports an entry given whose changes have been saved, as soon as they have. Calling it is
+     * optional, and it's what tells, should the backend then refuse some, one it won't let change, say,
+     * or the user leave, which went: the media manager names those left, and Save tries only those
+     * again. Without it, a refusal is tried again for every entry.
+     */
+    onEntryDone: (entry: FileEntry) => void;
+}
+
 /** What `copy` and `move` may resolve with. An object, so fields can be added later without a breaking change. */
 export interface TransferResult {
     /**
@@ -830,6 +863,17 @@ export interface FileAdapter {
      * out of what the backend won't let the user change. Without it, nothing is editable.
      */
     updateProperties?(entry: FileEntry, values: PropertyValues, options: OperationOptions): Promise<EntryProperties | void>;
+    /**
+     * Saves the same changes to several entries at once, from the media manager's Edit fields… for
+     * what's selected while browsing: values put in place, and items added to and taken out of lists,
+     * each entry keeping what it has of the rest (`PropertyChanges`), as a backend saving them in one
+     * query or job does. The entries may be in several groups, as a search's results are. Report each
+     * entry as it's saved (`onEntryDone`), and reject with an `Error` to show its message, naming
+     * those not reported, which Save then tries again. Without it, the media manager saves each entry
+     * through `updateProperties`, a few at a time, reading a list's items from `properties` first to
+     * add to or take from it.
+     */
+    updateManyProperties?(entries: FileEntry[], changes: PropertyChanges, options: UpdateManyOptions): Promise<void>;
     /**
      * Counts everything in folders, all the way down, for the properties panel: how many files and
      * folders, and the files' sizes added up, together for all of them. The folders may be in

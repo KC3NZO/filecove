@@ -2,6 +2,7 @@ import { isolate, joinIsolated } from "./bidi";
 import { acceptsFile, uploadPatterns } from "./files";
 import { freeName } from "./names";
 import { allows } from "./permissions";
+import { hasEditor } from "./property-value";
 
 import type {
     AssetHold,
@@ -26,6 +27,8 @@ import type {
     MediaPickForm,
     MediaSection,
     MediaUploadCheck,
+    PropertyDefinition,
+    PropertyDefinitionGroup,
     RefusedName,
     ToolbarGroup,
     UploadItem,
@@ -278,6 +281,73 @@ export const uploadStandIn = (files: readonly File[]): FileEntry => ({
     size: files.reduce((total, file) => total + file.size, 0),
     mimeType: files[0]?.type || undefined,
 });
+
+/**
+ * An entry standing in for several being changed together, in Edit fields…, for the definitions'
+ * functions, which take one: the first one's name and kind, their type when they share one, and no id,
+ * as `uploadStandIn` has for files, so nothing takes it for one of them.
+ */
+export const manyStandIn = (entries: readonly FileEntry[]): FileEntry => {
+    const [first] = entries;
+
+    return {
+        id: "",
+        name: first?.name ?? "",
+        kind: first?.kind ?? "file",
+        mimeType: entries.every(({ mimeType }) => mimeType === first?.mimeType) ? first?.mimeType : undefined,
+    };
+};
+
+/**
+ * Whether Edit fields… offers a property for several at once: one that can be changed, with an editor
+ * unless it says otherwise (`editMany`), or drawn by `render` alone where it says so.
+ */
+export const editsMany = (definition: PropertyDefinition) =>
+    !!definition.editable &&
+    (definition.editMany === true || (definition.editMany !== false && hasEditor(definition)));
+
+/**
+ * The fields Edit fields… offers for several entries, each with definitions of its own, as an album's
+ * differ from a track's: those of the first one's that it offers and every other one's offer too, by
+ * `field`, in the first one's groups and order, groups left with none dropped. None where any has no
+ * definitions.
+ */
+export const fieldsForMany = (
+    entries: readonly FileEntry[],
+    definitionsOf: (entry: FileEntry) => readonly PropertyDefinitionGroup[] | undefined,
+): PropertyDefinitionGroup[] => {
+    const [first, ...rest] = entries;
+    const firstGroups = first && definitionsOf(first);
+
+    if (!firstGroups) {
+        return [];
+    }
+
+    // The fields each of the rest offers, its definitions asked once a kind of entry, as most share them.
+    const asked = new Map<readonly PropertyDefinitionGroup[] | undefined, ReadonlySet<string>>();
+    const offered = (groups: readonly PropertyDefinitionGroup[] | undefined) => {
+        let fields = asked.get(groups);
+
+        if (!fields) {
+            fields = new Set(
+                (groups ?? []).flatMap(({ properties }) => properties.filter(editsMany).map(({ field }) => field)),
+            );
+            asked.set(groups, fields);
+        }
+
+        return fields;
+    };
+    const others = rest.map((entry) => offered(definitionsOf(entry)));
+
+    return firstGroups
+        .map((group) => ({
+            ...group,
+            properties: group.properties.filter(
+                (definition) => editsMany(definition) && others.every((fields) => fields.has(definition.field)),
+            ),
+        }))
+        .filter(({ properties }) => properties.length > 0);
+};
 
 /**
  * The groups of a search's trail as entries, for the ways through a library, which walked ones are.

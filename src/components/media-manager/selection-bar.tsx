@@ -14,21 +14,34 @@ interface SelectionBarProps {
     onClear: () => void;
     /** Selects everything shown; missing once it is. */
     onSelectAll: (() => void) | undefined;
+    /** Opens Edit fields for them; missing while they share no field that can be changed. */
+    onEditFields: (() => void) | undefined;
     /** Asks where they go; missing while they can't all be moved. */
     onMove: (() => void) | undefined;
     /** Asks before deleting them; missing while they can't all be deleted. */
     onDelete: (() => void) | undefined;
     /** The buttons the focus goes back to as what they opened closes. */
+    editRef: Ref<HTMLButtonElement>;
     moveRef: Ref<HTMLButtonElement>;
     deleteRef: Ref<HTMLButtonElement>;
 }
 
 /**
  * At the library's foot while the media manager is browsing and something shown is selected, as a web
- * drive's selection toolbar is: Clear selection, how many, Select all, Move to… and Delete, each as it
- * can be done. Not while it takes picks, whose selected column and choose bar are what's selected for.
+ * drive's selection toolbar is: Clear selection, how many, Select all, Edit fields…, Move to… and
+ * Delete, each as it can be done. Not while it takes picks, whose selected column and choose bar are what's selected for.
  */
-const SelectionBar = ({ count, onClear, onSelectAll, onMove, onDelete, moveRef, deleteRef }: SelectionBarProps) => {
+const SelectionBar = ({
+    count,
+    onClear,
+    onSelectAll,
+    onEditFields,
+    onMove,
+    onDelete,
+    editRef,
+    moveRef,
+    deleteRef,
+}: SelectionBarProps) => {
     const { text } = useLocale();
 
     return (
@@ -42,6 +55,11 @@ const SelectionBar = ({ count, onClear, onSelectAll, onMove, onDelete, moveRef, 
             {onSelectAll && (
                 <TooltipIconButton label={text.selectAll} aria-keyshortcuts="Control+A Meta+A" onClick={onSelectAll}>
                     <Icon name="selectAll" fontSize="small" />
+                </TooltipIconButton>
+            )}
+            {onEditFields && (
+                <TooltipIconButton ref={editRef} label={text.mediaEditFields} onClick={onEditFields}>
+                    <Icon name="edit" fontSize="small" />
                 </TooltipIconButton>
             )}
             {onMove && (

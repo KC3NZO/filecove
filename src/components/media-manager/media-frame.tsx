@@ -35,6 +35,7 @@ import {
     checkMediaUpload,
     checkReplacement,
     chooseHeldBy,
+    fieldsForMany,
     groupMaker,
     groupPicksOf,
     groupRule,
@@ -69,6 +70,7 @@ import DropZone from "./drop-zone";
 import GroupCreate from "./group-create";
 import LibraryList from "./library-list";
 import MediaAsset from "./media-asset";
+import MediaEditMany from "./media-edit-many";
 import { ChoiceMessages, MediaFormBody } from "./media-form";
 import styles from "./media-frame.module.css";
 import MediaFilterChips from "./media-filter-chips";
@@ -306,6 +308,17 @@ interface MoveStep {
     levelKey?: string;
 }
 
+/**
+ * What's selected while browsing, its fields being changed together, of the level it was asked at, as
+ * it was then, with the fields it offered.
+ */
+interface FieldsEdit {
+    sectionId: string;
+    levelKey: string;
+    entries: FileEntry[];
+    groups: PropertyDefinitionGroup[];
+}
+
 /** What's selected while browsing, being asked about before it's deleted, of the level it was asked at. */
 interface DeleteAsk {
     levelKey: string;
@@ -370,6 +383,7 @@ const NO_PICKS: Picks = { items: [], anchor: null };
 const NO_VALUES: Record<string, unknown> = {};
 const NO_ERROR_KEYS: readonly string[] = [];
 const NO_FOLDER_IDS: readonly string[] = [];
+const NO_FIELDS: PropertyDefinitionGroup[] = [];
 // The choices made from a pick's form's defaults, nothing being changed yet, so what's made from them
 // again is too, and they go on following the form.
 const DEFAULTED = new WeakSet<MediaChoice>();
@@ -708,6 +722,7 @@ const MediaFrame = ({
     const { store } = useData();
     // Moves run in the background, as the file manager's do, whose queue and panel these are.
     const [moveStep, setMoveStep] = useState<MoveStep | null>(null);
+    const [fieldsEdit, setFieldsEdit] = useState<FieldsEdit | null>(null);
     const [editStep, setEditStep] = useState<EditStep | null>(null);
     const movePlaces = useRef(new Map<number, MovePlace>());
     const moveEnded = useRef<TransferEnded | null>(null);
@@ -2251,10 +2266,23 @@ const MediaFrame = ({
             : moveStep.levelKey === levelKey && !viewed)
             ? moveStep
             : null;
-    const movingSelection = !!shownMove && shownMove.levelKey !== undefined;
+    // Edit fields, over the library for what's selected at the level open while browsing; anything
+    // else showing there drops it, so it never comes back later about what was selected then.
+    const shownFieldsEdit =
+        browsing && fieldsEdit?.sectionId === sectionId && fieldsEdit.levelKey === levelKey && !viewed
+            ? fieldsEdit
+            : null;
+
+    if (fieldsEdit && !shownFieldsEdit) {
+        setFieldsEdit(null);
+    }
+
+    // A step for what's selected, moving it or changing its fields, over the library, which covers what
+    // the library's header and grid offer as another step does.
+    const selectionStep = (!!shownMove && shownMove.levelKey !== undefined) || !!shownFieldsEdit;
     // Nothing to search while an asset or a step is shown in the library's place; a search under way
     // comes back with the library.
-    const searchable = !!section && !viewed && !shownStep && !formingGroup && !movingSelection;
+    const searchable = !!section && !viewed && !shownStep && !formingGroup && !selectionStep;
 
     // How many the search found once it's answered, said for each new query, as nothing else says it.
     const matchCount =
@@ -2266,7 +2294,7 @@ const MediaFrame = ({
 
     // Files dragged over the library are taken there while it's shown and takes them, of the types
     // it takes as far as a drag tells; otherwise the frame refuses them.
-    const dropsFiles = takesFiles && !viewed && !shownStep && !formingGroup && !movingSelection;
+    const dropsFiles = takesFiles && !viewed && !shownStep && !formingGroup && !selectionStep;
     const patterns = useMemo(() => (section ? uploadPatterns(section) : null), [section]);
 
     const { dropping, offerDrop, leaveDrop, takeDrop, pasteFiles } = useFilesDrop(dropsFiles, patterns, askUpload);
@@ -2645,19 +2673,28 @@ const MediaFrame = ({
         [section?.previewers, previewers],
     );
 
-    // What the asset or group shown shows: its library's own definitions, as its backend's data is its
-    // own, or else the media manager's, by the entry; without either, the adapter's own groups.
+    // What an entry of the open library shows: its library's own definitions, as its backend's data is
+    // its own, or else the media manager's, by the entry; without either, the adapter's own groups.
+    const definitionsOf = useCallback(
+        (entry: FileEntry) => {
+            if (!section) {
+                return undefined;
+            }
+
+            const own = section.properties;
+
+            return (typeof own === "function" ? own(entry) : own) ?? properties?.(entry, section);
+        },
+        [section, properties],
+    );
+
+    // What the asset or group shown shows.
     const viewedEntry = viewed?.entry;
     const viewedGroup = !!viewedEntry && isGroup(viewedEntry);
-    const viewedDefinitions = useMemo(() => {
-        if (!viewedEntry || !section) {
-            return undefined;
-        }
-
-        const own = section.properties;
-
-        return (typeof own === "function" ? own(viewedEntry) : own) ?? properties?.(viewedEntry, section);
-    }, [viewedEntry, section, properties]);
+    const viewedDefinitions = useMemo(
+        () => (viewedEntry ? definitionsOf(viewedEntry) : undefined),
+        [viewedEntry, definitionsOf],
+    );
 
     // Why the asset shown can't be chosen now, which its view shows, with Select held.
     const viewedHold = useMemo(
@@ -2757,7 +2794,14 @@ const MediaFrame = ({
     // on is under it.
     const actionGroups = useMemo(
         () =>
-            !actions || !section || shownStep || formingGroup || shownProcess || shownEdit || shownMove
+            !actions ||
+            !section ||
+            shownStep ||
+            formingGroup ||
+            shownProcess ||
+            shownEdit ||
+            shownMove ||
+            shownFieldsEdit
                 ? NO_ACTIONS
                 : mediaToolbarGroups(actions, {
                       section,
@@ -2777,6 +2821,7 @@ const MediaFrame = ({
             shownProcess,
             shownEdit,
             shownMove,
+            shownFieldsEdit,
             sectionAdapter,
             openGroup,
             trail,
@@ -3021,7 +3066,7 @@ const MediaFrame = ({
         !viewed &&
         !shownStep &&
         !formingGroup &&
-        !movingSelection;
+        !selectionStep;
 
     // What a drag picks up: `carried`, by the folder each is in, when every one of them can be moved now.
     const dragSource = (grabbed: FileEntry, carried: readonly FileEntry[]): DragSource | null =>
@@ -3176,19 +3221,34 @@ const MediaFrame = ({
         shownSelected.every(
             (entry) => allows("delete", entry.permissions) && !movingIds.has(entry.id) && holderWritable(entry.id),
         );
+    // The fields what's selected shares that can be changed together, while its library can change and
+    // none of it is on its way elsewhere, as a move holds what it moves.
+    const selectionFields = useMemo(
+        () =>
+            browsing &&
+            shownSelected.length > 0 &&
+            section &&
+            !section.readOnly &&
+            (sectionAdapter.updateManyProperties || sectionAdapter.updateProperties) &&
+            shownSelected.every(({ id }) => !movingIds.has(id))
+                ? fieldsForMany(shownSelected, definitionsOf)
+                : NO_FIELDS,
+        [browsing, shownSelected, section, sectionAdapter, movingIds, definitionsOf],
+    );
     const [deleteAsk, setDeleteAsk] = useState<DeleteAsk | null>(null);
     const shownDeleteAsk = browsing && deleteAsk?.levelKey === levelKey ? deleteAsk : null;
-    const barShown = browsing && shownSelected.length > 0 && !viewed && !shownStep && !formingGroup && !movingSelection;
+    const barShown = browsing && shownSelected.length > 0 && !viewed && !shownStep && !formingGroup && !selectionStep;
 
     // The question goes with the bar, as what's selected has gone or something covers the library, so it
     // never comes back later about what was selected then.
     if (deleteAsk && !barShown) {
         setDeleteAsk(null);
     }
+    const editButtonRef = useRef<HTMLButtonElement>(null);
     const moveButtonRef = useRef<HTMLButtonElement>(null);
     const deleteButtonRef = useRef<HTMLButtonElement>(null);
-    // The bar's button the focus goes back to, once the move step or the question it opened has gone.
-    const barFocusRef = useRef<"move" | "delete" | null>(null);
+    // The bar's button the focus goes back to, once the step or the question it opened has gone.
+    const barFocusRef = useRef<"edit" | "move" | "delete" | null>(null);
 
     useLayoutEffect(() => {
         const back = barFocusRef.current;
@@ -3198,8 +3258,45 @@ const MediaFrame = ({
         }
 
         barFocusRef.current = null;
-        (back === "move" ? moveButtonRef : deleteButtonRef).current?.focus();
+        ({ edit: editButtonRef, move: moveButtonRef, delete: deleteButtonRef })[back].current?.focus();
     });
+
+    const editFields =
+        selectionFields.length > 0 && section
+            ? () =>
+                  setFieldsEdit({
+                      sectionId: section.id,
+                      levelKey,
+                      entries: shownSelected,
+                      groups: selectionFields,
+                  })
+            : undefined;
+
+    const closeFieldsEdit = () => {
+        barFocusRef.current = "edit";
+        setFieldsEdit(null);
+    };
+
+    // Some or all of what was asked saved: their details asked for again as they're shown, and the
+    // library listed again, a search through it asked again, as a backend may change what it lists of
+    // them; all of it, it's said, and what's selected stays, to go on with.
+    const fieldsSaved = (went: readonly FileEntry[], done: boolean) => {
+        went.forEach((entry) => propertiesCache.forgetDetails(entry, sectionAdapter));
+        reloadLibrary();
+
+        if (done && shownFieldsEdit) {
+            const { entries } = shownFieldsEdit;
+
+            announce(text.mediaFieldsSaved(entries.length, isolate(entries[0]?.name ?? "")));
+            closeFieldsEdit();
+        }
+    };
+
+    // Left while it was being saved, which the backend may have done some of by then.
+    const fieldsLeft = (entries: readonly FileEntry[]) => {
+        entries.forEach((entry) => propertiesCache.forgetDetails(entry, sectionAdapter));
+        reloadLibrary();
+    };
 
     const askDelete = selectionDeletable
         ? () => setDeleteAsk({ levelKey, groups: partsOf(shownSelected).map(({ entries }) => entries) })
@@ -3549,7 +3646,7 @@ const MediaFrame = ({
                 return true;
             },
             upload: (files) => {
-                if (!takesFiles || formingGroup || shownStep || movingSelection || viewing?.fromInside) {
+                if (!takesFiles || formingGroup || shownStep || selectionStep || viewing?.fromInside) {
                     return false;
                 }
 
@@ -3567,7 +3664,7 @@ const MediaFrame = ({
                     !foldersPickable ||
                     formingGroup ||
                     shownStep ||
-                    movingSelection ||
+                    selectionStep ||
                     viewing?.fromInside
                 ) {
                     return false;
@@ -3725,7 +3822,7 @@ const MediaFrame = ({
                         onGoToLevel={goToLevel}
                         pathDropTargetAt={dragsHere ? levelTargetAt : undefined}
                         onGroupDetails={
-                            opensOpenGroup && !viewed && !shownStep && !formingGroup && !movingSelection
+                            opensOpenGroup && !viewed && !shownStep && !formingGroup && !selectionStep
                                 ? openGroupDetails
                                 : undefined
                         }
@@ -3752,10 +3849,10 @@ const MediaFrame = ({
                         filtersId={filtersPanel.id}
                         filtersButtonRef={filtersPanel.buttonRef}
                         // Nothing to switch while an asset or a step is shown in the library's place.
-                        otherLayout={viewed || shownStep || formingGroup || movingSelection ? undefined : otherLayout}
+                        otherLayout={viewed || shownStep || formingGroup || selectionStep ? undefined : otherLayout}
                         onSwitchLayout={switchLayout}
                         onNewGroup={
-                            createsGroups && !viewed && !shownStep && !movingSelection
+                            createsGroups && !viewed && !shownStep && !selectionStep
                                 ? () => (creatingGroup ? closeNewGroup() : setCreatingAt(levelKey))
                                 : undefined
                         }
@@ -3765,13 +3862,13 @@ const MediaFrame = ({
                         actions={actionGroups}
                         // Not from a group's details opened from inside it, where it would go in the level above.
                         onUpload={
-                            takesFiles && !formingGroup && !movingSelection && !viewing?.fromInside
+                            takesFiles && !formingGroup && !selectionStep && !viewing?.fromInside
                                 ? () => pickerRef.current?.click()
                                 : undefined
                         }
                         uploadRef={uploadButtonRef}
                         onUploadFolder={
-                            takesFolders && foldersPickable && !formingGroup && !movingSelection && !viewing?.fromInside
+                            takesFolders && foldersPickable && !formingGroup && !selectionStep && !viewing?.fromInside
                                 ? pickFolder
                                 : undefined
                         }
@@ -3833,7 +3930,7 @@ const MediaFrame = ({
                         onDrop={takeDrop}
                         onPaste={pasteFiles}
                     >
-                        <div className={styles.grid} data-covered={!!viewed || !!shownStep || formingGroup || movingSelection}>
+                        <div className={styles.grid} data-covered={!!viewed || !!shownStep || formingGroup || selectionStep}>
                             {filtersPanel.drawn && !modalFilters && levelFilters.form && levelFilters.params && (
                                 <MediaFilters
                                     // Each level's own, as each asks the library for its own form.
@@ -4072,6 +4169,19 @@ const MediaFrame = ({
                                 onMove={startMove}
                             />
                         )}
+                        {shownFieldsEdit && section && (
+                            <MediaEditMany
+                                key={shownFieldsEdit.levelKey}
+                                entries={shownFieldsEdit.entries}
+                                groups={shownFieldsEdit.groups}
+                                adapter={sectionAdapter}
+                                propertiesCache={propertiesCache}
+                                backLabel={text.mediaBackToLibrary(isolate(levelName))}
+                                onCancel={closeFieldsEdit}
+                                onSaved={fieldsSaved}
+                                onLeft={() => fieldsLeft(shownFieldsEdit.entries)}
+                            />
+                        )}
                         {shownStep && section && (
                             <MediaUpload
                                 key={shownStep.key}
@@ -4113,8 +4223,10 @@ const MediaFrame = ({
                                     count={shownSelected.length}
                                     onClear={clearSelection}
                                     onSelectAll={shownSelected.length < shownEntries.length ? selectAll : undefined}
+                                    onEditFields={editFields}
                                     onMove={moveSelection}
                                     onDelete={askDelete}
+                                    editRef={editButtonRef}
                                     moveRef={moveButtonRef}
                                     deleteRef={deleteButtonRef}
                                 />

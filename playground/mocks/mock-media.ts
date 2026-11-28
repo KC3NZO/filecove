@@ -1129,6 +1129,50 @@ const mediaBackend = (adapter: FileAdapter, readOnly = false): FileAdapter => ({
                 coversChanged.set(key, new Date());
             }
         }),
+    // The same changes to several in one go, as a backend saving them in one query does: each list as
+    // the asset holds it now, with what's added and without what's taken out. A value with "fail" in it
+    // is refused for about half of them, by their names, the rest saved and reported, to see a save
+    // refused partway.
+    updateManyProperties: async (entries, { values, added, removed }, { signal, onEntryDone }) => {
+        await wait(300 + 20 * entries.length, signal);
+
+        const failing = [...Object.values(values), ...Object.values(added)]
+            .flat()
+            .find((value) => typeof value === "string" && /fail/i.test(value));
+        const refused: FileEntry[] = [];
+        const lists = [...new Set([...Object.keys(added), ...Object.keys(removed)])];
+
+        entries.forEach((entry) => {
+            if (failing !== undefined && hashOf(entry.name) % 2 === 1) {
+                refused.push(entry);
+
+                return;
+            }
+
+            const key = `${readOnly}:${entry.id}`;
+            const now = propertiesOf(entry, key, readOnly).values ?? {};
+            const changed = Object.fromEntries(
+                lists.map((field) => {
+                    const value = now[field];
+                    const held: unknown[] = Array.isArray(value) ? value : [];
+                    const kept = held.filter((item) => !removed[field]?.includes(item));
+
+                    return [field, [...kept, ...(added[field] ?? []).filter((item) => !kept.includes(item))]];
+                }),
+            );
+
+            savedValues.set(key, { ...savedValues.get(key), ...values, ...changed });
+            onEntryDone(entry);
+        });
+
+        if (refused.length > 0) {
+            throw new Error(
+                refused.length === 1
+                    ? `The server refused “${String(failing)}” for “${refused[0].name}”.`
+                    : `The server refused “${String(failing)}” for ${refused.length} of them.`,
+            );
+        }
+    },
 });
 
 /** Forgets what's kept under a key and, as a group's id is a path here, what's below it. */
@@ -1339,6 +1383,17 @@ const withMedia = (adapter: FileAdapter, readOnly = false): FileAdapter => {
                 storedNames.set(keyOf(entry), given.name);
             }
         },
+        // Each reported as the app listed it, its name being what it's called here.
+        updateManyProperties: (entries, changes, options) => {
+            const given = new Map(entries.map((entry) => [entry.id, entry]));
+
+            return (
+                backend.updateManyProperties?.(entries.map(stored), changes, {
+                    ...options,
+                    onEntryDone: (entry) => options.onEntryDone(given.get(entry.id) ?? entry),
+                }) ?? Promise.resolve()
+            );
+        },
         // A group made from what the library's form held, its name for the tree and the rest kept with
         // it, refusing a name with "fail" in it by the field, as a Laravel validation error does.
         createGroup: async (parentId, values, options) => {
@@ -1480,6 +1535,9 @@ const withMedia = (adapter: FileAdapter, readOnly = false): FileAdapter => {
 
 /** This site's backend: images, videos (delivered by HLS), audio and documents, a root a kind. */
 export const siteMediaAdapter = withMedia(siteAdapter);
+
+/** The same, saving Edit fields… one asset at a time, as a backend without a call for several would. */
+export const siteMediaAdapterOneByOne: FileAdapter = { ...siteMediaAdapter, updateManyProperties: undefined };
 
 /** A stock library's backend, another one, read-only. */
 export const stockMediaAdapter = withMedia(stockAdapter, true);

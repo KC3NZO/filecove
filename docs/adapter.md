@@ -85,7 +85,8 @@ Every call takes a `signal`. Calls that change the backend (`rename`, `copy`, `d
 | `thumbnail(entry, { signal, view, size })` | thumbnails in the list, the grid, the properties and the preview |
 | `search(rootId, query, options)` | search everywhere (the open folder's own search needs nothing), and a media library's search and filters |
 | `properties(entry, { signal })` | the backend's own fields in the properties panel |
-| `updateProperties(entry, values, { signal })` | editing those fields |
+| `updateProperties(entry, values, { signal })` | editing those fields; without the next, the media manager's Edit fields… for several, one at a time |
+| `updateManyProperties(entries, changes, options)` | media manager: Edit fields…, the same changes to several at once |
 | `measure(folders, options)` | folder totals (files, folders, size, counted all the way down) |
 | `replace(entry, file, options)` | media manager: Replace file in the asset view, a new file in an asset's place |
 | `processing`, `watchProcessing`, `process` | media manager: following and asking for processing |
@@ -140,6 +141,44 @@ async delete(entries, { signal, onEntryDone }) {
     }
 },
 ```
+
+### `updateManyProperties`
+
+```ts
+updateManyProperties?(entries: FileEntry[], changes: PropertyChanges, options: {
+    signal: AbortSignal;
+    onEntryDone: (entry: FileEntry) => void;
+}): Promise<void>;
+
+interface PropertyChanges {
+    values: Record<string, unknown>;                 // put in place of each one's, by field; null clears
+    added: Record<string, readonly unknown[]>;       // items added to each one's list
+    removed: Record<string, readonly unknown[]>;     // items taken out of each one's list
+}
+```
+
+The media manager's Edit fields… saves the same changes to several assets or groups at once through it: values put in place, and items added to and taken out of lists (`multiple` properties, such as tags), each one keeping what it holds of the rest. The entries may be in several groups, as a search's results are. A backend that saves them in one query does it here, as Laravel's `attach` and `detach` do for tags kept as a relation:
+
+```ts
+async updateManyProperties(entries, { values, added, removed }, { signal, onEntryDone }) {
+    const response = await fetch("/api/media/bulk", {
+        method: "PATCH",
+        body: JSON.stringify({ ids: entries.map((entry) => entry.id), values, added, removed }),
+        signal,
+    });
+    const { saved, refused } = await response.json(); // ids saved, and { id, reason } refused
+
+    entries.filter((entry) => saved.includes(entry.id)).forEach(onEntryDone);
+
+    if (refused.length > 0) {
+        throw new Error(refused.map((each: { reason: string }) => each.reason).join(" "));
+    }
+},
+```
+
+**Report each entry as it's saved** with `onEntryDone(entry)`, and reject with an `Error` saying why for those refused: the media manager names the rest under your message, and Save tries only them again.
+
+Without it, each entry goes through `updateProperties`, four at a time, with `values` as they are, and each list it changes as that entry's is now, read from `properties` first, with the items added and taken out. Fine for a few dozen; for hundreds, or a list kept as a relation, `updateManyProperties` saves the backend that many requests.
 
 ## Permissions
 
