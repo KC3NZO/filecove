@@ -1,0 +1,25 @@
+# Type-checks and builds the playground and the package on every push to main and every pull request,
+# and lists what the package would hold.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      # `tsc -b` is the only type-check of the source and the playground.
+      - run: bun run build
+      - run: bun run build:lib
+      - run: bun pm pack --dry-run

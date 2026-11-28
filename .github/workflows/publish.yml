@@ -1,0 +1,45 @@
+# Publishes the package to npm when a GitHub Release is published, through npm's trusted publishing:
+# npm trusts this workflow by OpenID Connect, so no token is kept anywhere, and the package gets a
+# provenance statement linking it to this repo and this run. The package's settings on npmjs.com
+# name this repo and this workflow's file (`publish.yml`) as its trusted publisher.
+name: Publish
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install --global npm@latest
+      - name: The release's tag is the package's version
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "The release's tag is ${GITHUB_REF_NAME}, but package.json's version is ${version}." >&2
+            exit 1
+          fi
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      # `prepublishOnly` builds the package (`build:lib`) before it goes. A version with a hyphen
+      # (0.3.0-beta.1) goes out under the `next` tag, so `latest` stays the last stable one.
+      - run: |
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            npm publish --access public --tag next
+          else
+            npm publish --access public
+          fi
