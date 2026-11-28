@@ -954,6 +954,35 @@ export interface MediaManagerLocaleText
      * deleted, the first three of them by name, isolated, and how many there are in all.
      */
     mediaNotDeleted: (names: readonly string[], count: number) => string;
+    /** The selection bar's button changing fields of what's selected, opening Edit fields. */
+    mediaEditFields: string;
+    /** Edit fields' title: `name` of the one, isolated, or how many. */
+    mediaEditFieldsTitle: (count: number, name: string) => string;
+    /** At the top of Edit fields, saying that only the fields ticked change, the same for all of them. */
+    mediaEditFieldsHint: string;
+    /** A field's checkbox in Edit fields, ticked to change it; `label` is the app's. */
+    mediaChangeField: (label: string) => string;
+    /** Beside a field in Edit fields whose value isn't the same for all of them. */
+    mediaFieldMixed: string;
+    /** The name of the choice of how a list's items change in Edit fields; `label` is the app's. */
+    mediaListChange: (label: string) => string;
+    /** The ways a list changes in Edit fields: its items added to each one's, taken out of them, or put in their place. */
+    mediaListAdd: string;
+    mediaListRemove: string;
+    mediaListReplace: string;
+    /** Why Save is held back in Edit fields: no field is ticked. */
+    mediaEditFieldsNone: string;
+    /** Why Save is held back in Edit fields: a field to be filled in is ticked and empty; `label` is the app's. */
+    mediaEditFieldsRequired: (label: string) => string;
+    /** Said once Edit fields has saved all of them: `name` of the one, isolated, or how many. */
+    mediaFieldsSaved: (count: number, name: string) => string;
+    /** Why Edit fields' save failed, when the backend didn't say. */
+    mediaSaveFieldsFailed: (count: number) => string;
+    /**
+     * Under the backend's message, when Edit fields' save was refused for some: those not saved, the
+     * first three of them by name, isolated, and how many there are in all.
+     */
+    mediaNotSaved: (names: readonly string[], count: number) => string;
     /** Why Move here is held back: the library says no group can be in this level (`createGroups`). */
     mediaMoveNoGroupsHere: string;
     /** Why Move here is held back: the backend says this level can't be written to. */

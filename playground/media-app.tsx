@@ -11,7 +11,7 @@ import { audioProcessForm, imageProcessForm, videoProcessForm } from "./media-pr
 import { assetProperties, videoEntryProperties } from "./media-properties";
 import { holdsGroups, noOverlapping } from "./media-relation";
 import { audioUploadForm, imageUploadForm, videoUploadForm } from "./media-uploads";
-import { siteMediaAdapter, stockMediaAdapter } from "./mocks/mock-media";
+import { siteMediaAdapter, siteMediaAdapterOneByOne, stockMediaAdapter } from "./mocks/mock-media";
 import { savePicks } from "./mocks/mock-save";
 import { locationInHash, useMediaLocation } from "./hooks/use-media-location";
 import { useStoredState } from "./hooks/use-stored-state";
@@ -25,6 +25,7 @@ import {
     multiple,
     noDrag,
     noOverlap,
+    oneByOne,
     oneVideo,
     relistAfter,
     selectGroups,
@@ -261,7 +262,7 @@ const MediaApp = () => {
         });
     }, []);
     const shared = {
-        adapter: siteMediaAdapter,
+        adapter: oneByOne ? siteMediaAdapterOneByOne : siteMediaAdapter,
         multiple,
         maxChoices,
         canSelect: oneVideo ? oneVideoAtMost : noOverlap ? noOverlapping : undefined,

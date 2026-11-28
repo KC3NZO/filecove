@@ -26,6 +26,7 @@ export type {
     PropertyField,
     PropertyGroup,
     PropertyValue,
+    PropertyChanges,
     PropertyValues,
     ReplaceOptions,
     RestoreOptions,
@@ -37,6 +38,7 @@ export type {
     TransferResult,
     TrashInfo,
     TrashResult,
+    UpdateManyOptions,
     UploadOptions,
     UploadResult,
 } from "./adapter";

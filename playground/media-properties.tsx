@@ -207,9 +207,10 @@ const bitrate: PropertyDefinition<number> = {
 
 // The asset's name, as this backend sees it: one more thing about the asset, not a file to rename,
 // saved with `updateProperties` as the caption is. A library that shouldn't have it just leaves it out.
+// Each asset's own, so Edit fields… doesn't offer it for several.
 const naming: PropertyDefinitionGroup = {
     id: "name",
-    properties: [{ field: "name", label: "Name", type: "string", editable: true }],
+    properties: [{ field: "name", label: "Name", type: "string", editable: true, editMany: false }],
 };
 
 const caption: PropertyDefinition = {
@@ -314,8 +315,9 @@ const BY_KIND: Record<MediaKind, PropertyDefinitionGroup[]> = {
         {
             id: "document",
             properties: [
-                { field: "type", label: "Type", type: "string", options: DOCUMENT_TYPES },
-                { field: "language", label: "Language", type: "string", options: DOCUMENT_LANGUAGES },
+                // Set for many at once with Edit fields…, as for 30 drawings that are all wiring diagrams.
+                { field: "type", label: "Type", type: "string", options: DOCUMENT_TYPES, editable: true },
+                { field: "language", label: "Language", type: "string", options: DOCUMENT_LANGUAGES, editable: true },
                 { field: "pages", label: "Pages", type: "number" },
                 format,
                 size,

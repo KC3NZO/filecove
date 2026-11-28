@@ -54,6 +54,13 @@ interface PropertyBase<V> {
      * fields are there to be filled in unless they say otherwise.
      */
     editable?: boolean;
+    /**
+     * Whether the media manager's Edit fields… offers it for several assets at once, while it's
+     * `editable`. One with an editor (`renderEdit`, or the built-in one of its type) is offered unless
+     * this is false, as a name usually is one asset's alone; one drawn only by `render` is offered only
+     * when it's true, as what it draws, such as a poster picked from a video's own frames, usually is.
+     */
+    editMany?: boolean;
     /** Marked as to be filled in. */
     required?: boolean;
     /**
@@ -215,6 +222,11 @@ export interface PropertyParams<V = unknown> {
      * id), as nothing is uploaded yet; undefined elsewhere.
      */
     files?: readonly File[];
+    /**
+     * In the media manager's Edit fields…, the assets or groups being changed together, which `entry`
+     * only stands in for (the first one's name and kind, and no id); undefined elsewhere.
+     */
+    entries?: readonly FileEntry[];
 }
 
 export interface PropertyRenderParams<V = unknown> extends PropertyParams<V> {

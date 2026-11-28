@@ -70,12 +70,24 @@ Each `MediaChoice` has the `asset` as listed (`meta` and all), its `section`, th
 While it's only browsed, as a library screen of your app is, what's selected is for acting on in place, as in a file manager:
 
 - **Selecting**: a click selects one, Ctrl or ⌘ adds or takes one out, Shift selects a range, Ctrl+A selects all that's shown, and Escape clears. A click still goes into a group, so a group is selected with those keys, or by the check it shows as the pointer is over it. On a touch screen, a long-press starts selecting, and every tap then adds or takes out.
-- **The selection bar** at the library's foot says how many, with Select all, **Move to…** (the adapter's `move`, the library's levels to pick from) and **Delete** (the adapter's `delete`, asked about first, in place). Delete or Backspace asks too. Each shows only when every item selected allows it.
+- **The selection bar** at the library's foot says how many, with Select all, **Edit fields…** (below), **Move to…** (the adapter's `move`, the library's levels to pick from) and **Delete** (the adapter's `delete`, asked about first, in place). Delete or Backspace asks too. Each shows only when every item selected allows it.
 - **Dragging** what's selected, or the item grabbed, onto a group, or onto a step of the path above, moves it there; a drag resting on a group goes into it. On a touch screen, it's a long-press and moving on. Pass **`disableDrag`** to turn dragging off, leaving Move to….
 - What's selected is the level's: going elsewhere clears it. Your header `actions` get it as `choices`.
 - When your backend refuses some of a delete, report what went with `onEntryDone` and reject saying why (see [the adapter's `delete`](adapter.md#delete)): what went is gone at once, the rest are named under your message, and Delete tries only them again.
 
-While the media manager takes picks, the selection is what's picked, and moving and deleting stay one at a time, in an asset's view.
+While the media manager takes picks, the selection is what's picked, and moving, deleting and changing fields stay one at a time, in an asset's view.
+
+### Edit fields…
+
+Edit fields… changes the same fields of everything selected at once, such as setting the type "Wiring" on 30 drawings, or adding the tag "German" to 50 datasheets. It shows your [properties](#properties) that are `editable`, those every one of them has (an album's and a track's may differ), each unticked and left as each item has it. Beside each it says what they hold now: the value they share, "Not set", or "Mixed".
+
+- **Ticking a field** changes it, to the same value for all of them; one left empty clears it.
+- **A list** (`multiple`, such as tags) is changed one of three ways: **Add** puts its items in each one's list, keeping what's there; **Remove** takes them out; **Replace all** puts them in place of each one's list.
+- **Save** saves only the fields ticked. Done, what's selected stays selected, to go on with.
+- **Which fields**: every `editable` property with an editor (its type's, or your `renderEdit`) is offered, unless it says `editMany: false`, as a name usually should, since every asset's is its own. One drawn by `render` alone (a poster picked among a video's frames) is offered only with `editMany: true`. Their `render` and `renderEdit` are handed `entries`, the items being changed, with `entry` standing in for them (no id).
+- **Saving** goes to the adapter's `updateManyProperties(entries, changes, options)`, once for all of them, when it has one; otherwise each item goes through `updateProperties`, four at a time, with each list as that item's is now, read from `properties` first (see [the adapter's `updateManyProperties`](adapter.md#updatemanyproperties)).
+- **Refused for some**: report each item as it's saved with `onEntryDone` and reject saying why; what was saved is kept, the rest are named under your message, and Save tries only them again.
+- To say what they hold now, it asks `properties` of each item, four at a time, for up to 100 of them; for more, it says nothing beside the fields.
 
 ## Groups
 
@@ -204,7 +216,7 @@ async properties(entry) {
 - **Types** are `"string"`, `"number"`, `"boolean"` and `"date"`. **Kinds** refine how one is shown: `url` on a string, `size` and `duration` on a number, `datetime` on a date. `options` makes it a choice, `multiple` a list.
 - **`valueGetter(value, entry)`** reads it from the raw value or the entry; **`valueFormatter(value, entry)`** gives its text.
 - **`render(params)`** draws it entirely your way (a list of renditions with their progress, say), and **`renderEdit(params)`** its editor. Leave out `type` for a property that's only yours, with `render` required.
-- **`editable: true`** saves through the adapter's `updateProperties`, `{ [field]: value }`.
+- **`editable: true`** saves through the adapter's `updateProperties`, `{ [field]: value }`, and offers it in [Edit fields…](#edit-fields) for several at once, unless it says `editMany: false`.
 - `PropertyDisplay`, exported, draws a value the default way, for a `render` that only adds something beside it.
 
 ## Previewers

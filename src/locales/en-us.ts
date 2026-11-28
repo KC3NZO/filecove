@@ -579,6 +579,31 @@ export const enUS: LocaleText = {
 
         return `${listed} ${count === 1 ? "wasn't" : "weren't"} deleted.`;
     },
+    mediaEditFields: "Edit fields…",
+    mediaEditFieldsTitle: (count, name) => (count === 1 ? `Edit fields of “${name}”` : `Edit fields of ${count} items`),
+    mediaEditFieldsHint: "Tick the fields to change. Each is set the same for all of them, and the rest stay as they are.",
+    mediaChangeField: (label) => `Change ${label}`,
+    mediaFieldMixed: "Mixed",
+    mediaListChange: (label) => `How to change ${label}`,
+    mediaListAdd: "Add",
+    mediaListRemove: "Remove",
+    mediaListReplace: "Replace all",
+    mediaEditFieldsNone: "Tick a field to change.",
+    mediaEditFieldsRequired: (label) => `${label} can't be left empty.`,
+    mediaFieldsSaved: (count, name) => (count === 1 ? `Saved the fields of “${name}”` : `Saved the fields of ${count} items`),
+    mediaSaveFieldsFailed: (count) =>
+        count === 1 ? "Couldn't save the fields." : `Couldn't save the fields of ${count} items.`,
+    mediaNotSaved: (names, count) => {
+        const quoted = names.map((name) => `“${name}”`);
+        const listed =
+            quoted.length < 2 ? quoted.join("") : `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]}`;
+
+        if (count > names.length) {
+            return `${quoted.join(", ")} and ${count - names.length} more weren't saved.`;
+        }
+
+        return `${listed} ${count === 1 ? "wasn't" : "weren't"} saved.`;
+    },
     mediaMoveNoGroupsHere: "A group can't go here.",
     mediaMoveRefusedHere: "Nothing can be moved here.",
     mediaSelected: (count) => (count === 1 ? "1 selected" : `${count} selected`),

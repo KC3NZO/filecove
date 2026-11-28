@@ -120,13 +120,19 @@ export const noOverlap = params.has("noOverlap");
 
 /**
  * `?media&browse`: none of `onChoose`, `value` and `onChange`, so the media manager is a library to look
- * through and manage, without Choose: several selected as in a file manager, moved, deleted and dragged
- * together from the selection bar.
+ * through and manage, without Choose: several selected as in a file manager, their fields changed, moved,
+ * deleted and dragged together from the selection bar.
  */
 export const browse = params.has("browse");
 
 /** `?media&browse&noDrag`: the media manager's `disableDrag`, so what's selected is only moved by Move to…. */
 export const noDrag = params.has("noDrag");
+
+/**
+ * `?media&browse&oneByOne`: the site's adapter without `updateManyProperties`, so Edit fields… saves each
+ * selected asset through `updateProperties`, a few at a time, reading a list's items first.
+ */
+export const oneByOne = params.has("oneByOne");
 
 /**
  * `?media&filtersDialog`: the media manager's and the pickers' `filtersVariant` `"dialog"`, so a library's
