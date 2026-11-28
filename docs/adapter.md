@@ -89,6 +89,7 @@ Every call takes a `signal`. Calls that change the backend (`rename`, `copy`, `d
 | `updateManyProperties(entries, changes, options)` | media manager: Edit fields…, the same changes to several at once |
 | `measure(folders, options)` | folder totals (files, folders, size, counted all the way down) |
 | `replace(entry, file, options)` | media manager: Replace file in the asset view, a new file in an asset's place |
+| `uploadPart(entry, part, file, options)` | media manager: uploading into an asset's parts (a subtitle, an audio track, a poster) from a property in its view |
 | `processing`, `watchProcessing`, `process` | media manager: following and asking for processing |
 | `createGroup`, `updateGroup` | media manager: groups made and edited from a form |
 

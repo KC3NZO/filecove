@@ -118,14 +118,11 @@ export const pickedFolder = (files: File[]): FolderSource | undefined => {
 export const takesUploads = (section: Section) => section.acceptUploads !== false && !sectionLocked(section);
 
 /**
- * The patterns of the section's `acceptUploads` string, as a file input reads its `accept`:
- * extensions (".pdf"), MIME types ("image/png") and their wildcards ("image/*"), lowercased. Null
- * when it takes any file: `true`, left out, or a string with no pattern, or with the one for every
- * type.
+ * The patterns of an `accept` string, as a file input reads it: extensions (".pdf"), MIME types
+ * ("image/png") and their wildcards ("image/*"), lowercased. Null when it takes any file: not a
+ * string, or a string with no pattern, or with the one for every type.
  */
-export const uploadPatterns = (section: Section): string[] | null => {
-    const rule = section.acceptUploads;
-
+export const acceptPatterns = (rule: unknown): string[] | null => {
     if (typeof rule !== "string") {
         return null;
     }
@@ -137,6 +134,12 @@ export const uploadPatterns = (section: Section): string[] | null => {
 
     return patterns.length > 0 && !patterns.includes("*/*") ? patterns : null;
 };
+
+/**
+ * The patterns of the section's `acceptUploads` string (see `acceptPatterns`); null when it takes
+ * any file, `true` or left out included.
+ */
+export const uploadPatterns = (section: Section): string[] | null => acceptPatterns(section.acceptUploads);
 
 // A MIME type without its parameters, so "text/plain;charset=utf-8" is "text/plain".
 const bareType = (type: string) => type.split(";")[0].trim().toLowerCase();

@@ -50,10 +50,15 @@ export const useProperties = (
     const detailsEntry = items.length === 1 && only.adapter.properties ? only.entry : undefined;
     const detailsAdapter = only?.adapter;
 
-    useEffect(
-        () => (detailsEntry && detailsAdapter ? cache.wantDetails(detailsEntry, detailsAdapter) : undefined),
-        [cache, detailsEntry, detailsAdapter, detailsAttempt],
-    );
+    // Whether they're to be asked for, which an entry's properties renewed by its id changes back, with
+    // nothing else of the item changing, as a part uploaded into an asset leaves it listed as it was.
+    const wanted = !!detailsEntry && !!detailsAdapter && cache.wantsDetails(detailsEntry, detailsAdapter);
+
+    useEffect(() => {
+        if (wanted && detailsEntry && detailsAdapter) {
+            return cache.wantDetails(detailsEntry, detailsAdapter);
+        }
+    }, [cache, detailsEntry, detailsAdapter, detailsAttempt, wanted]);
 
     const targets = useMemo<CountTarget[]>(
         () =>

@@ -10,7 +10,7 @@ import { cx } from "../../utils/cx";
 import util from "../../styles/util.module.css";
 import { isolate, joinIsolated } from "../../utils/bidi";
 import { NO_ERRORS } from "../../utils/field-errors";
-import { formatValue, hasEditor, isEmptyValue, readValue } from "../../utils/property-value";
+import { formatValue, hasEditor, isEmptyValue, partNameOf, readValue } from "../../utils/property-value";
 import ToolbarActions from "../buttons/toolbar-actions";
 import TooltipIconButton from "../buttons/tooltip-icon-button";
 import { FileTypeIcon, FolderTypeIcon } from "../icons/file-icon";
@@ -19,6 +19,7 @@ import Button from "../ui/button";
 import Checkbox from "../ui/checkbox";
 import Chip from "../ui/chip";
 import CircularProgress from "../ui/circular-progress";
+import LinearProgress from "../ui/linear-progress";
 import Link from "../ui/link";
 import Text from "../ui/text";
 import styles from "./properties-panel.module.css";
@@ -30,7 +31,9 @@ import type {
     EditableField,
     EntryTotals,
     FileEntry,
+    FileUploadItem,
     Locale,
+    PartUploads,
     PropertiesItem,
     PropertyDefinition,
     PropertyDefinitionGroup,
@@ -70,6 +73,12 @@ interface PropertiesPanelProps {
      * functions say. Without them, the backend's groups show as the adapter describes them.
      */
     definitions?: readonly PropertyDefinitionGroup[];
+    /**
+     * Uploading into the parts of the one entry it shows, for the definitions that say they take files
+     * (`PropertyDefinition.upload`): their Upload buttons, and the files being sent listed under them.
+     * The media manager's asset view hands it over for an asset whose library can take them.
+     */
+    parts?: PartUploads;
     /** Closes the panel, from its header's ✕; not shown while `embedded`. */
     onClose?: () => void;
     /** The host app's attributes for the panel (the file manager's `slotProps.properties`). */
@@ -81,6 +90,14 @@ interface RowProps {
     /** The label's id, for a field edited in the row. */
     labelId?: string;
     children: ReactNode;
+}
+
+interface PartUploadListProps {
+    /** The property's label, which names the list. */
+    label: string;
+    items: readonly FileUploadItem[];
+    onCancel: (id: number) => void;
+    onRetry: (id: number) => void;
 }
 
 interface PictureProps {
@@ -197,6 +214,67 @@ const Picture = ({ item, size }: PictureProps) => {
 };
 
 const Spinner = ({ label }: SpinnerProps) => <CircularProgress size={14} aria-label={label} />;
+
+/**
+ * The files being uploaded into a property's part, under it, or that failed: each by its name, with
+ * Waiting, how far it's got, or why it failed, a bar while it's sent, and a way to call it off, or to
+ * try it again. The upload panel has them too; here they show where they'll land.
+ */
+const PartUploadList = ({ label, items, onCancel, onRetry }: PartUploadListProps) => {
+    const { text, formatPercent } = useLocale();
+
+    return (
+        <ul
+            aria-label={text.propertiesPartUploads(label)}
+            className={cx(styles.partUploads, fmClasses.propertyPartUploads)}
+        >
+            {items.map(({ id, file, status, progress, error }) => {
+                const active = status === "queued" || status === "uploading";
+                let state = text.uploadQueued;
+
+                if (status === "failed") {
+                    state = error ?? text.uploadFailed;
+                } else if (status === "uploading") {
+                    state = progress === undefined ? text.uploadUploading : formatPercent(progress);
+                }
+
+                return (
+                    <li key={id} data-status={status} className={styles.partUpload}>
+                        <div className={styles.partUploadText}>
+                            <bdi className={styles.partUploadName}>{file.name}</bdi>
+                            <bdi className={styles.partUploadState}>{state}</bdi>
+                        </div>
+                        {active ? (
+                            <TooltipIconButton
+                                size="small"
+                                label={text.uploadCancel(isolate(file.name))}
+                                onClick={() => onCancel(id)}
+                            >
+                                <Icon name="close" fontSize="small" />
+                            </TooltipIconButton>
+                        ) : (
+                            <TooltipIconButton
+                                size="small"
+                                label={text.uploadRetry(isolate(file.name))}
+                                onClick={() => onRetry(id)}
+                            >
+                                <Icon name="refresh" fontSize="small" />
+                            </TooltipIconButton>
+                        )}
+                        {status === "uploading" && (
+                            <LinearProgress
+                                variant={progress === undefined ? "indeterminate" : "determinate"}
+                                value={(progress ?? 0) * 100}
+                                aria-label={file.name}
+                                className={styles.partUploadBar}
+                            />
+                        )}
+                    </li>
+                );
+            })}
+        </ul>
+    );
+};
 
 const CopyButton = ({ label, value, onCopy }: CopyButtonProps) => {
     const { text } = useLocale();
@@ -333,6 +411,7 @@ const PropertiesPanel = ({
     embedded = false,
     ownRows = true,
     definitions,
+    parts,
     onClose,
     attributes,
 }: PropertiesPanelProps) => {
@@ -485,8 +564,9 @@ const PropertiesPanel = ({
 
     // One property of the app's definition, as its row: drawn by its `render` or as its type has it,
     // a yes or no saving as it's toggled, its Edit button opening its editor, or its editor while
-    // it's open, or its save is under way or failed. Left out while it has no value, unless it can
-    // be edited, which shows "Not set".
+    // it's open, or its save is under way or failed, and its Upload button, for a part files go into,
+    // with the files being sent listed under it. Left out while it has no value, unless it can be
+    // edited, which shows "Not set", or takes files.
     const definedRow = (
         definition: PropertyDefinition,
         labelId: string,
@@ -499,8 +579,11 @@ const PropertiesPanel = ({
         const key = definition.field;
         const value = readValue(definition, values, entry);
         const editable = canEdit && !!definition.editable;
+        // The part it shows takes files, and what's being sent into it.
+        const takesParts = definition.upload && parts;
+        const sending = takesParts ? takesParts.items.get(partNameOf(definition)) : undefined;
 
-        if (!editable && isEmptyValue(value)) {
+        if (!editable && !takesParts && isEmptyValue(value)) {
             return null;
         }
 
@@ -538,7 +621,7 @@ const PropertiesPanel = ({
         if (definition.render) {
             shown = (
                 // Keyed by the entry, so what it holds of its own is that entry's, not the next one's.
-                <div key={single.entry.id} className={styles.custom}>
+                <div key={single.entry.id} className={styles.custom} data-beside={takesParts ? true : undefined}>
                     {definition.render({
                         definition,
                         value,
@@ -587,6 +670,24 @@ const PropertiesPanel = ({
                     >
                         <Icon name="edit" fontSize="small" />
                     </TooltipIconButton>
+                )}
+                {takesParts && (
+                    <TooltipIconButton
+                        label={definition.upload?.label ?? text.propertiesUploadTo(definition.label)}
+                        size="small"
+                        className={cx(styles.partButton, fmClasses.propertyUpload)}
+                        onClick={(event) => takesParts.pick(definition, event.currentTarget)}
+                    >
+                        <Icon name="upload" fontSize="small" />
+                    </TooltipIconButton>
+                )}
+                {takesParts && sending && sending.length > 0 && (
+                    <PartUploadList
+                        label={definition.label}
+                        items={sending}
+                        onCancel={takesParts.cancel}
+                        onRetry={takesParts.retry}
+                    />
                 )}
                 {failed && (definition.render || toggles) && (
                     <div role="alert" className={styles.saveError}>

@@ -57,6 +57,12 @@ export interface UploadLocaleText {
     uploadReplacingWith: (fileName: string) => string;
     /** The same, once the file is in the asset's place, after its size and " · ". */
     uploadReplacedWith: (fileName: string) => string;
+    /**
+     * A file being uploaded into a part of an asset (`FileAdapter.uploadPart`), in place of the folder
+     * it goes into, after " · ": `part` is what the property showing the part is called, in the app's
+     * language, and `name`, the asset's, comes isolated.
+     */
+    uploadPartOf: (part: string, name: string) => string;
     /** A folder's status while what's in it is read, before its files are known. */
     uploadPreparing: string;
     /** A folder's status while it uploads: how many of its files are uploaded so far. */
@@ -240,6 +246,13 @@ export interface PropertiesLocaleText {
     propertiesCopied: (label: string) => string;
     /** The button that edits a property the backend lets the user change; `label` is the property's. */
     propertiesEdit: (label: string) => string;
+    /**
+     * The button uploading files into what a property shows of an asset (`PropertyDefinition.upload`),
+     * when it doesn't name itself; `label` is the property's.
+     */
+    propertiesUploadTo: (label: string) => string;
+    /** Names the list, under a property, of the files being uploaded into it; `label` is the property's. */
+    propertiesPartUploads: (label: string) => string;
     /** In place of an editable property's value while it has none. */
     propertiesNotSet: string;
     /** The button saving an edited property. */
@@ -1121,6 +1134,24 @@ export interface MediaManagerLocaleText
     mediaReplacing: string;
     /** Said once a new file is in an asset's place; `name`, the asset's, comes isolated. */
     mediaReplaceDone: (name: string) => string;
+    /**
+     * The title of the step asking what's to be made of files uploaded into a part of an asset
+     * (`PropertyUpload.form`), and when some are left out for their type: `part` is what the property
+     * is called, in the app's language, and `name`, the asset's, comes isolated.
+     */
+    mediaPartTitle: (count: number, part: string, name: string) => string;
+    /** The title of that step when none of the files picked is of a type the part takes. */
+    mediaPartRefusedTitle: (count: number, part: string, name: string) => string;
+    /**
+     * An asset files are being uploaded into a part of, on its tile and under its view's header; a
+     * percent follows after " · " once the adapter says how far along it is. `part` is the property's label.
+     */
+    mediaUploadingPart: (part: string) => string;
+    /**
+     * Said once a file is in a part of an asset: `fileName` and `name`, the asset's, come isolated,
+     * `part` is the property's label.
+     */
+    mediaPartUploaded: (fileName: string, part: string, name: string) => string;
     /** Over an upload form, its `validate` having refused it without saying why. */
     mediaUploadRefused: string;
     /** A pick's row, while its form isn't ready and doesn't say why (`MediaForm.ready`). */

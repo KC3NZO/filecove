@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { FileAdapter, FileEntry } from "./adapter";
+import type { MediaUploadForm } from "./media";
 
 /** What a property's value is: text, a number, yes or no, or a date. */
 export type PropertyType = "string" | "number" | "boolean" | "date";
@@ -26,6 +27,42 @@ export interface PropertyErrorKeyParams {
     index: number;
     /** The asset picked or processed; in an upload form, a stand-in for the files. */
     entry: FileEntry;
+}
+
+/**
+ * Files uploaded into a part of an asset, which a property shows (`PropertyDefinition.upload`): a
+ * video's subtitles, audio tracks or poster. What a part is, and what's made of the file, is the
+ * backend's; the media manager only carries the file there, with what's asked of it.
+ */
+export interface PropertyUpload {
+    /**
+     * The part's name, handed to the adapter's `uploadPart` as the backend knows it, such as
+     * "subtitles"; the property's `field` when left out.
+     */
+    part?: string;
+    /**
+     * The types of files it takes, in the file input's `accept` syntax (".vtt,.srt,text/vtt",
+     * "audio/*"); the picker offers only those, and a file of another type is left out, saying so.
+     * Any file when left out.
+     */
+    accept?: string;
+    /** Several files at once, each an upload of its own, asked the part's form once; one when left out. */
+    multiple?: boolean;
+    /**
+     * The Upload button's name and tooltip, in the app's language, such as "Add subtitles"; "Upload
+     * to Subtitles" (`propertiesUploadTo`) when left out.
+     */
+    label?: string;
+    /**
+     * What's asked of the files before they're sent, as a library's `uploadForm` is: a subtitle's
+     * language and whether it's forced, an audio track's language. Handed the files and the asset they
+     * go into, it returns the form, or `null` when there's nothing to ask, and they're sent at once.
+     * Shown over the asset's view, once a batch. What it holds goes to `uploadPart` with every file
+     * (`UploadPartOptions.values`), which decides what it means. Its params say the asset and the part
+     * (`MediaUploadFormParams.partOf`, `part`).
+     */
+    // `any`, so a form of values of the app's own shape fits, as a definition doesn't know their shape.
+    form?(files: readonly File[], asset: FileEntry): MediaUploadForm<any> | null;
 }
 
 /** A choice of a property chosen from a list, with its label in the app's language. */
@@ -81,6 +118,16 @@ interface PropertyBase<V> {
     errorKey?(params: PropertyErrorKeyParams): string | readonly string[];
     /** Gives it a button copying its text (`formattedValue`), e.g. for an address or a checksum. */
     copyable?: boolean;
+    /**
+     * Files can be uploaded into what it shows of an asset, a part of the asset's, such as its
+     * subtitles or its audio tracks: in the media manager's asset view, an Upload button after its
+     * value, shown even while it has none, opens the browser's file picker, the part's `form` is asked
+     * of the files, and each goes to the adapter's `uploadPart` through the upload panel, the files
+     * being sent listed under it. Once one is in, the asset's properties are asked for again, so it
+     * shows here. Needs the adapter's `uploadPart`, a library that takes files and can be changed
+     * there, and an asset allowing `write`. Only read in the asset view, of an asset, not a group.
+     */
+    upload?: PropertyUpload;
     /**
      * Its value from the raw one under `field`, or from anything of the entry's: cast, reached into,
      * or put together, such as a picture's size from `entry.media`; undefined where there's none.

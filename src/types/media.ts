@@ -105,6 +105,13 @@ export interface MediaUploadFormParams<V = Record<string, unknown>> extends Medi
      * file (`FileAdapter.replace`); undefined for an upload.
      */
     replacing?: FileEntry;
+    /**
+     * The asset the files go into as a part of it, from a property's Upload in its view
+     * (`PropertyDefinition.upload`, `FileAdapter.uploadPart`), with `part`, the part's name; both
+     * undefined for an upload into the library.
+     */
+    partOf?: FileEntry;
+    part?: string;
     /** Whether its `validate` is being answered, while nothing in it should change. */
     sending: boolean;
 }

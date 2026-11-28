@@ -27,9 +27,12 @@ import type {
     FileAdapter,
     FileEntry,
     FilePreviewer,
+    FileUploadItem,
     MediaLayout,
     MediaSection,
+    PartUploads,
     PropertiesItem,
+    PropertyDefinition,
     PropertyDefinitionGroup,
 } from "../../types";
 
@@ -66,6 +69,15 @@ interface MediaAssetProps {
     onMove: (() => void) | undefined;
     /** Opens the file picker for a file to take its place, while its file can be replaced. */
     onReplace: (() => void) | undefined;
+    /**
+     * Opens the file picker for files to go into the part a property of its shows
+     * (`PropertyDefinition.upload`), while it can take them.
+     */
+    onUploadPart: ((definition: PropertyDefinition) => void) | undefined;
+    /** The files being sent into its parts, waiting, under way or failed, which its properties list. */
+    partUploads: readonly FileUploadItem[];
+    onCancelUpload: (id: number) => void;
+    onRetryUpload: (id: number) => void;
     /** Whether any of those is shown over it: it's hidden, but stays as it was, and takes the focus back. */
     covered: boolean;
     /** Whether it can be deleted, which shows the Delete button. */
@@ -312,10 +324,11 @@ const Stage = ({
 
 /**
  * One asset in the library's place: shown by the app's previewers, or its picture, with the
- * properties its adapter hands over, editable where the library is, a way back to the library, to
- * the assets before and after it, a new file put in its place where its adapter can, and, while the
- * app takes a choice, a toggle selecting it. A group opens here for its fields, to be edited, moved or
- * deleted, with what the app's previewers show of it and nothing else of an asset's.
+ * properties its adapter hands over, editable where the library is, files uploaded into the parts they
+ * show where its adapter takes them, a way back to the library, to the assets before and after it, a
+ * new file put in its place where its adapter can, and, while the app takes a choice, a toggle
+ * selecting it. A group opens here for its fields, to be edited, moved or deleted, with what the app's
+ * previewers show of it and nothing else of an asset's.
  */
 const MediaAsset = ({
     entry,
@@ -337,6 +350,10 @@ const MediaAsset = ({
     onEdit,
     onMove,
     onReplace,
+    onUploadPart,
+    partUploads,
+    onCancelUpload,
+    onRetryUpload,
     covered,
     deletable,
     onDeleted,
@@ -415,6 +432,32 @@ const MediaAsset = ({
         ],
         [detailed, adapter, section.readOnly, onUpdated],
     );
+
+    // Its parts' Upload buttons, each giving the focus back once what it opened is over, as the header's
+    // do, and what's being sent into each, by the part's name.
+    const parts = useMemo<PartUploads | undefined>(() => {
+        if (!onUploadPart) {
+            return undefined;
+        }
+
+        const items = new Map<string, FileUploadItem[]>();
+
+        partUploads.forEach((item) => {
+            if (item.partOf) {
+                items.set(item.partOf.part, [...(items.get(item.partOf.part) ?? []), item]);
+            }
+        });
+
+        return {
+            pick: (definition, opener) => {
+                openerRef.current = opener;
+                onUploadPart(definition);
+            },
+            items,
+            cancel: onCancelUpload,
+            retry: onRetryUpload,
+        };
+    }, [onUploadPart, partUploads, onCancelUpload, onRetryUpload]);
 
     return (
         <section
@@ -565,6 +608,7 @@ const MediaAsset = ({
                         embedded
                         ownRows={false}
                         definitions={definitions}
+                        parts={parts}
                     />
                 </div>
             </div>

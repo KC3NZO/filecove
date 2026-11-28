@@ -217,6 +217,7 @@ async properties(entry) {
 - **`valueGetter(value, entry)`** reads it from the raw value or the entry; **`valueFormatter(value, entry)`** gives its text.
 - **`render(params)`** draws it entirely your way (a list of renditions with their progress, say), and **`renderEdit(params)`** its editor. Leave out `type` for a property that's only yours, with `render` required.
 - **`editable: true`** saves through the adapter's `updateProperties`, `{ [field]: value }`, and offers it in [Edit fields…](#edit-fields) for several at once, unless it says `editMany: false`.
+- **`upload`** lets files be uploaded into the part of the asset it shows, a video's subtitles or audio tracks, through the adapter's `uploadPart` (see [Uploading into an asset's parts](#uploading-into-an-assets-parts)).
 - `PropertyDisplay`, exported, draws a value the default way, for a `render` that only adds something beside it.
 
 ## Previewers
@@ -367,6 +368,42 @@ replace: async (entry, file, { signal, onProgress, values }) => {
 - Once it's in, the library is listed again, so list the asset with `processing` while what's made of the new file is made, and it's followed as an upload is. Its picture, its view and the picks of it follow the new file.
 - Keep the asset's id, or what's kept of it by id (the picks, the view) is lost. Whether it keeps its name or takes the new file's is your backend's call. Reject with an `Error`, such as "This photo is used in an order and can't be changed", to show the message in the panel's row.
 - `MediaPicker` has no asset view, so it doesn't offer it.
+
+### Uploading into an asset's parts
+
+A video gets a French subtitle file, or an audio track in German, or a poster of its own: files that become part of the asset rather than assets of their own. What the parts are is your backend's; the media manager only carries the file there. A part is a property you already show (see [What an asset shows](#what-an-asset-shows-properties)), so it's declared on that property, with `upload`, and given to the adapter's `uploadPart`:
+
+```tsx
+const subtitles: PropertyDefinition = {
+    field: "subtitles",
+    label: "Subtitles",
+    render: (params) => <TrackList {...params} />, // your own drawing of the subtitles it has
+    upload: {
+        part: "subtitles", // what your backend calls it; the `field` when left out
+        label: "Add subtitles", // the button's name; "Upload to Subtitles" when left out
+        accept: ".vtt,.srt,text/vtt",
+        form: (files) => ({
+            defaults: { language: guessLanguage(files[0].name), forced: false },
+            render: (form) => <SubtitleFields {...form} />, // a component of your own, outside this function
+            ready: ({ values }) => !!values.language || "Choose the language it's in.",
+        }),
+    },
+};
+
+// The adapter
+uploadPart: async (entry, part, file, { signal, onProgress, values }) => {
+    const body = await send(`/media/${entry.id}/${part}`, file, { signal, onProgress, values }); // your own request
+
+    return toEntry(body.asset); // as it is now, with `processing` while the part is being made into what's delivered
+},
+```
+
+- **The button**: in the asset view, an Upload button after the property's value, shown even while it has none, opens the browser's file picker with the types `accept` takes (one file, or several with `multiple`). A file of another type is left out, saying so.
+- **The form** is asked of the files before they're sent, over the asset's view, as a library's `uploadForm` is: a subtitle's language and whether it's forced, an audio track's language and whether it's the default. Its params have `partOf` (the asset) and `part`. Return `null`, or leave `form` out, and the files are sent at once, as a poster would be. What it holds goes to `uploadPart` as `values`, the same for every file sent together.
+- **While it's sent**, the files are listed under the property, each with its progress and a way to cancel it, or why it failed and Try again, and the upload panel has them too, with a button opening the asset. The asset's tile and view say "Uploading to Subtitles" with a bar.
+- **Once it's in**, the asset's `properties` are asked for again, so your property shows the new part, and the library is listed again: list the asset with `processing` while your backend makes something of the part (an audio track mixed into its stream, say), with `usable: true` while it still plays, and it's followed as an upload is.
+- **Refusing** it: reject with an `Error`, such as "intro.webm has French subtitles already", and the message shows under the property and in the panel's row. Checks that only need the form's values belong in its `ready`.
+- It's offered for an asset, not a group, where the adapter has `uploadPart`, the library takes files and can be changed, and the asset allows `write`. `MediaPicker` has no asset view, so it doesn't offer it. Linking an asset of another library, such as a group's cover, is a property whose `renderEdit` opens a `MediaPicker` (see [`MediaPicker`](#mediapicker)), not a part.
 
 ## Processing
 
