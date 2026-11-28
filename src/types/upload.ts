@@ -51,6 +51,22 @@ export interface FileUploadItem extends UploadBase {
      * resolved with, when it said.
      */
     replaces?: FileEntry;
+    /**
+     * The asset it's sent into as a part of it, through the adapter's `uploadPart` rather than
+     * `upload`; `folder` is the one the asset is in. `entry` is what `uploadPart` resolved with, when
+     * it said.
+     */
+    partOf?: UploadPartTarget;
+}
+
+/** An asset a file is sent into as a part of it (`FileAdapter.uploadPart`). */
+export interface UploadPartTarget {
+    /** The asset, as it was when that was asked for. */
+    entry: FileEntry;
+    /** The part's name, handed to `uploadPart` (`PropertyUpload.part`). */
+    part: string;
+    /** What the property showing the part is called, in the app's language, for the upload panel's row. */
+    label: string;
 }
 
 /** Something in a folder uploaded that failed: a file, or a folder with everything in it. */

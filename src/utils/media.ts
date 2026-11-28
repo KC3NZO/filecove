@@ -1,5 +1,5 @@
 import { isolate, joinIsolated } from "./bidi";
-import { acceptsFile, uploadPatterns } from "./files";
+import { acceptPatterns, acceptsFile, uploadPatterns } from "./files";
 import { freeName } from "./names";
 import { allows } from "./permissions";
 import { hasEditor } from "./property-value";
@@ -226,11 +226,31 @@ export const checkReplacement = (section: MediaSection, file: File): MediaUpload
 };
 
 /**
+ * Sorts files picked to go into a part of an asset (`PropertyUpload`), as an upload's are: those of a
+ * type the part doesn't take (`accept`) are left out. Their names aren't checked, as a part isn't
+ * listed in a level, and what it's called there is its backend's.
+ */
+export const checkPartUpload = (accept: string | undefined, files: readonly File[]): MediaUploadCheck => {
+    const patterns = acceptPatterns(accept);
+    const taken = files.filter((file) => acceptsFile(patterns, file));
+
+    return {
+        files: taken,
+        refused: files.filter((file) => !taken.includes(file)),
+        folders: [],
+        groups: [],
+        misnamed: [],
+    };
+};
+
+/**
  * What uploads are doing to what an adapter's libraries list, by id, with the line and the bar their
  * tiles and views show, as the backend's work on an asset usable meanwhile shows: the assets whose files
  * are being put in place of (`FileAdapter.replace`), which stay as they were until the new file is in,
- * waiting or being sent, with how far along once the adapter says; and the groups folders uploaded made
- * or went into, being filled, with how many of their files are in.
+ * and those files are being uploaded into a part of (`FileAdapter.uploadPart`), waiting or being sent,
+ * with how far along once the adapter says; and the groups folders uploaded made or went into, being
+ * filled, with how many of their files are in. A file put in an asset's place wins over its parts, as
+ * the asset changes most by it.
  */
 export const uploadWorksOf = (
     items: readonly UploadItem[],
@@ -250,6 +270,17 @@ export const uploadWorksOf = (
                     item.files === undefined
                         ? text.mediaUploading
                         : joinIsolated([text.mediaUploading, text.uploadFolderProgress(item.done, item.files)]),
+            });
+        }
+
+        if (active && item.kind === "file" && item.partOf && !working.has(item.partOf.entry.id)) {
+            const { progress } = item;
+            const line = text.mediaUploadingPart(item.partOf.label);
+
+            working.set(item.partOf.entry.id, {
+                status: "processing",
+                progress,
+                text: progress === undefined ? line : joinIsolated([line, formatPercent(progress)]),
             });
         }
 

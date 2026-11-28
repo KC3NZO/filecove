@@ -305,8 +305,11 @@ const framesOf = (entry: FileEntry) => {
 /** The name of a video's poster frame's made-up picture. */
 const frameName = (entry: FileEntry, index: number) => `${entry.name.replace(/\.\w+$/, "")}-${index}.jpg`;
 
-/** The poster taken from a moment of a video, by its id, as this backend keeps it. */
-const takenPosters = new Map<string, { at: number; made: Date; blob: Blob; url: string }>();
+/**
+ * The poster taken from a moment of a video (`at`, in seconds), or uploaded as a part of it (no `at`),
+ * by its id, as this backend keeps it.
+ */
+const takenPosters = new Map<string, { at?: number; made: Date; blob: Blob; url: string }>();
 
 // How long a frame may take to be taken before a made-up one stands in, in ms.
 const FRAME_WORK = 5_000;
@@ -487,7 +490,7 @@ const metaOf = (entry: FileEntry): FileEntry["meta"] => {
                   ? { hls: `https://cdn.example.com/media${entry.id.replace(/\.\w+$/, "")}/master.m3u8` }
                   : {}),
               poster: takenPosters.get(entry.id)?.url ?? frameUrl(frameName(entry, framesOf(entry).current)),
-              ...(takenPosters.has(entry.id) ? { posterAt: takenPosters.get(entry.id)?.at } : {}),
+              ...(takenPosters.get(entry.id)?.at !== undefined ? { posterAt: takenPosters.get(entry.id)?.at } : {}),
               sample: "https://mdn.github.io/shared-assets/videos/flower.mp4",
           }
         : undefined;
@@ -511,6 +514,66 @@ export interface Track {
     default?: boolean;
     forced?: boolean;
 }
+
+/** The languages a video's tracks are in, as this backend names them. */
+export const TRACK_LANGUAGES = LANGUAGE_NAMES;
+
+/** A video's parts that take tracks, by the names the app's properties hand `uploadPart`. */
+type TrackPart = "subtitles" | "audioTracks";
+
+/** The tracks uploaded into videos since the page loaded, by the video's id, as this backend keeps them. */
+const addedTracks = new Map<string, Record<TrackPart, Track[]>>();
+
+/** An audio track being mixed into a video's stream, by the video's id, from when, and its language. */
+const trackJobs = new Map<string, { at: number; language: string }>();
+
+// How long an audio track takes to be mixed into a video's stream, in ms.
+const TRACK_WORK = 6_000;
+
+/**
+ * A video's tracks of a part: those made up from its name, every video having an audio track in the
+ * first language, the default, and those uploaded since, one marked the default taking it from the
+ * rest.
+ */
+const tracksOf = (entry: FileEntry, part: TrackPart): Track[] => {
+    const hash = hashOf(entry.name);
+    const made =
+        part === "audioTracks"
+            ? LANGUAGE_NAMES.slice(0, 1 + (hash % 3)).map((language, index): Track => ({ language, default: index === 0 }))
+            : LANGUAGE_NAMES.slice(0, hash % 4).map(
+                  (language, index): Track => ({ language, forced: index === 1 && hash % 2 === 0 }),
+              );
+    const added = addedTracks.get(entry.id)?.[part] ?? [];
+    const all = [...made, ...added];
+    const preferred = added.findLast((track) => track.default);
+
+    return preferred ? all.map((track) => ({ ...track, default: track === preferred })) : all;
+};
+
+// How fast a part is sent, in bytes a second, and how long it takes at least and at most, in ms, so a
+// subtitle's few kilobytes still show their bar for a moment.
+const PART_SPEED = 400_000;
+const PART_TIME = [1_500, 8_000] as const;
+
+/** Simulates sending a part's file, reporting progress as it goes, and stops as `signal` aborts. */
+const sendPart = async (file: File, signal: AbortSignal, onProgress: (loaded: number, total: number) => void) => {
+    const duration = Math.min(Math.max((file.size / PART_SPEED) * 1000, PART_TIME[0]), PART_TIME[1]);
+    const started = performance.now();
+
+    for (;;) {
+        signal.throwIfAborted();
+
+        const done = Math.min((performance.now() - started) / duration, 1);
+
+        onProgress(Math.round(file.size * done), file.size);
+
+        if (done === 1) {
+            return;
+        }
+
+        await wait(100, signal);
+    }
+};
 
 const unfinished = ({ status }: RenditionJob) => status === "queued" || status === "processing";
 
@@ -618,6 +681,19 @@ const processingOf = (entry: FileEntry): AssetProcessing | undefined => {
     }
 
     if (isVideo(entry)) {
+        const track = trackJobs.get(entry.id);
+        const mixing = track ? Date.now() - track.at : Infinity;
+
+        // It plays all the while, with the tracks it had.
+        if (track && mixing < TRACK_WORK) {
+            return {
+                status: "processing",
+                usable: true,
+                progress: mixing / TRACK_WORK,
+                label: `Adding the ${track.language} audio track`,
+            };
+        }
+
         const jobs = renditionJobs(entry);
 
         if (!jobs.some(unfinished)) {
@@ -845,12 +921,8 @@ const propertiesOf = (entry: FileEntry, key: string, stock: boolean): EntryPrope
                 current: taken ? count : current,
             } satisfies PosterChoice,
             renditions: renditionJobs(entry),
-            audioTracks: LANGUAGE_NAMES.slice(0, 1 + (hash % 3)).map(
-                (language, index): Track => ({ language, default: index === 0 }),
-            ),
-            subtitles: LANGUAGE_NAMES.slice(0, hash % 4).map(
-                (language, index): Track => ({ language, forced: index === 1 && hash % 2 === 0 }),
-            ),
+            audioTracks: tracksOf(entry, "audioTracks"),
+            subtitles: tracksOf(entry, "subtitles"),
             manifest: String(entry.meta?.hls ?? ""),
             caption: "",
         });
@@ -933,6 +1005,64 @@ const mediaBackend = (adapter: FileAdapter, readOnly = false): FileAdapter => ({
         audioJobs.delete(entry.id);
 
         return replaced && listedAs(replaced);
+    },
+    // A file sent into a part of a video, as its backend would take it: subtitles in a language, forced
+    // or not, an audio track in a language, the default one or not, mixed into the video's stream for a
+    // few seconds after, while it plays all the same, or a poster of its own, in use from then on.
+    // Refused: a file with "fail" in its name, and a language the video has that part in already, once
+    // it's sent, as a backend would find it.
+    uploadPart: async (entry, part, file, { signal, onProgress, values }) => {
+        if (readOnly) {
+            throw new Error("These videos can't be changed.");
+        }
+
+        if (!isVideo(entry)) {
+            throw new Error(`“${entry.name}” has no parts to upload into.`);
+        }
+
+        if (/fail/i.test(file.name)) {
+            throw new Error(`The server refused “${file.name}”.`);
+        }
+
+        await sendPart(file, signal, onProgress);
+
+        if (part === "poster") {
+            const key = `${readOnly}:${entry.id}`;
+            const saved = { ...savedValues.get(key) };
+
+            // It's the poster in use now, over a frame picked before.
+            delete saved.poster;
+            savedValues.set(key, saved);
+            takenPosters.set(entry.id, { made: new Date(), blob: file, url: URL.createObjectURL(file) });
+
+            return listedAs(entry);
+        }
+
+        if (part !== "subtitles" && part !== "audioTracks") {
+            throw new Error(`This backend has no part called “${part}”.`);
+        }
+
+        const language = typeof values?.language === "string" && values.language ? values.language : "English";
+
+        if (tracksOf(entry, part).some((track) => track.language === language)) {
+            throw new Error(
+                part === "subtitles"
+                    ? `“${entry.name}” has ${language} subtitles already.`
+                    : `“${entry.name}” has a ${language} audio track already.`,
+            );
+        }
+
+        const added = addedTracks.get(entry.id) ?? { subtitles: [], audioTracks: [] };
+        const track: Track =
+            part === "subtitles" ? { language, forced: !!values?.forced } : { language, default: !!values?.default };
+
+        addedTracks.set(entry.id, { ...added, [part]: [...added[part], track] });
+
+        if (part === "audioTracks") {
+            trackJobs.set(entry.id, { at: Date.now(), language });
+        }
+
+        return listedAs(entry);
     },
     // Takes on what's asked of an asset already uploaded, which its process form held, refusing
     // nothing ticked, to see it refused: from now on its listing says it's being processed. A video
@@ -1364,6 +1494,11 @@ const withMedia = (adapter: FileAdapter, readOnly = false): FileAdapter => {
 
             return replaced && named(replaced);
         },
+        uploadPart: async (entry, part, file, options) => {
+            const now = await backend.uploadPart?.(stored(entry), part, file, options);
+
+            return now && named(now);
+        },
         content: (entry, options) =>
             backend.content?.(stored(entry), options) ?? Promise.reject(new Error("No contents here.")),
         thumbnail: (entry, options) => backend.thumbnail?.(stored(entry), options) ?? Promise.resolve(null),
@@ -1468,6 +1603,8 @@ const withMedia = (adapter: FileAdapter, readOnly = false): FileAdapter => {
                         moveBelow(uploads, id, moved.id);
                         moveBelow(audioJobs, id, moved.id);
                         moveBelow(takenPosters, id, moved.id);
+                        moveBelow(addedTracks, id, moved.id);
+                        moveBelow(trackJobs, id, moved.id);
                         Object.keys(GROUPS)
                             .filter((each) => each === id || each.startsWith(`${id}/`))
                             .forEach((each) => {
@@ -1503,6 +1640,8 @@ const withMedia = (adapter: FileAdapter, readOnly = false): FileAdapter => {
                 forgetBelow(uploads, entry.id);
                 forgetBelow(audioJobs, entry.id);
                 forgetBelow(takenPosters, entry.id);
+                forgetBelow(addedTracks, entry.id);
+                forgetBelow(trackJobs, entry.id);
                 Object.keys(GROUPS)
                     .filter((id) => id === entry.id || id.startsWith(`${entry.id}/`))
                     .forEach((id) => delete GROUPS[id]);

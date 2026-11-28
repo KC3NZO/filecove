@@ -186,8 +186,12 @@ const describeFile = (
 ) => {
     const { file, folder, status, progress, error } = item;
     // A file put in an asset's place says what it's replaced with, where an upload says where it goes,
-    // as the row is named by the asset.
-    const where = item.replaces ? text.uploadReplacingWith(isolate(file.name)) : folder.name;
+    // as the row is named by the asset; one going into a part of an asset says which, and of what.
+    const where = item.replaces
+        ? text.uploadReplacingWith(isolate(file.name))
+        : item.partOf
+          ? text.uploadPartOf(item.partOf.label, isolate(item.partOf.entry.name))
+          : folder.name;
 
     switch (status) {
         case "queued":
@@ -204,6 +208,10 @@ const describeFile = (
         case "done": {
             if (item.replaces) {
                 return joinIsolated([formatSize(file.size), text.uploadReplacedWith(isolate(file.name))]);
+            }
+
+            if (item.partOf) {
+                return joinIsolated([formatSize(file.size), where]);
             }
 
             // Where it is, which the adapter may say isn't where it went, as for what it already had.

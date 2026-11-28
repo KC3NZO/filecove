@@ -1,7 +1,9 @@
 // Internal to the package, not exported from the package entry.
 
 import type { FileAdapter, FileEntry, PropertyField } from "./adapter";
+import type { PropertyDefinition } from "./property-definition";
 import type { FolderRef, Section } from "./section";
+import type { FileUploadItem } from "./upload";
 
 /**
  * An entry the properties panel shows, with what it knows of it from outside. The panel is meant
@@ -36,6 +38,23 @@ export interface PropertiesItem {
     readOnly?: boolean;
     /** Told once its properties are saved, so what lists it can be listed again. */
     onUpdated?: () => void;
+}
+
+/**
+ * Uploading into the parts of the one entry the panel shows (`PropertyDefinition.upload`), as the
+ * media manager's asset view offers it: what the panel's Upload buttons ask for, and the files being
+ * sent, which each property lists under it.
+ */
+export interface PartUploads {
+    /**
+     * Asks for files for a property's part: the host opens the browser's file picker and goes on from
+     * there. `opener`, the button pressed, takes the focus back once what follows is over.
+     */
+    pick: (definition: PropertyDefinition, opener: HTMLElement) => void;
+    /** The files being sent into the entry's parts, waiting, under way or failed, by the part's name. */
+    items: ReadonlyMap<string, readonly FileUploadItem[]>;
+    cancel: (id: number) => void;
+    retry: (id: number) => void;
 }
 
 /** A field of the backend's own the user can change in the properties: text, or a list of tags. */

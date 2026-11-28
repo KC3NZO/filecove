@@ -13,6 +13,7 @@ import type {
     FolderUploadOptions,
     UploadFailure,
     UploadItem,
+    UploadPartTarget,
     UploadResult,
     UploadStatus,
 } from "../types";
@@ -57,6 +58,8 @@ interface FileStep {
     result?: UploadResult;
     /** The entry whose file it's put in place of, through the adapter's `replace`; none for an upload. */
     replaces?: FileEntry;
+    /** The asset it's sent into as a part of it, through the adapter's `uploadPart`; none for an upload. */
+    partOf?: UploadPartTarget;
 }
 
 /**
@@ -358,6 +361,7 @@ export const createUploadQueue = (
                 existing: step.result?.existing,
                 trail: step.result?.trail,
                 replaces: step.replaces,
+                partOf: step.partOf,
             };
         }
 
@@ -602,6 +606,24 @@ export const createUploadQueue = (
                     return;
                 }
 
+                // A file sent into a part of an asset goes to the asset, not into a folder, so there's
+                // no name to check in one nor anything for it to clash with.
+                if (step.partOf) {
+                    if (!adapter.uploadPart) {
+                        throw new Error("Not supported here.");
+                    }
+
+                    const now = await adapter.uploadPart(step.partOf.entry, step.partOf.part, step.file, {
+                        signal,
+                        values: job.item.values,
+                        onProgress: progress,
+                    });
+
+                    step.result = now ? { entry: now } : undefined;
+
+                    return;
+                }
+
                 if (!adapter.upload) {
                     throw new Error("Not supported here.");
                 }
@@ -824,6 +846,42 @@ export const createUploadQueue = (
                     values,
                     status: "queued",
                     replaces: entry,
+                },
+            );
+            pump();
+            notify();
+
+            return id;
+        },
+
+        /**
+         * Queues a file to be sent into a part of an asset through `adapter`, which takes them
+         * (`uploadPart`), as an upload of its own, shown, cancelled and tried again as any is, and
+         * returns its id. `folder` is the one the asset is in, listed again as it ends. `values`, what
+         * the part's upload form held, goes to the adapter with it.
+         */
+        uploadPart(
+            adapter: FileAdapter,
+            folder: FolderRef,
+            target: UploadPartTarget,
+            file: File,
+            values?: Readonly<Record<string, unknown>>,
+        ) {
+            const step: FileStep = { kind: "file", file, state: "waiting", partOf: target };
+            const id = nextId++;
+
+            enqueue(
+                { ...blank(), files: [step], ready: [step], size: file.size },
+                {
+                    kind: "file",
+                    id,
+                    file,
+                    adapter,
+                    folder,
+                    conflict: "keepBoth",
+                    values,
+                    status: "queued",
+                    partOf: target,
                 },
             );
             pump();

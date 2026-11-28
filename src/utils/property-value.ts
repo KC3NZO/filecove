@@ -154,6 +154,9 @@ export const hasBuiltInEditor = (definition: PropertyDefinition) => {
     }
 };
 
+/** The name of the part a property's files are uploaded into (`PropertyUpload.part`), or its `field`. */
+export const partNameOf = (definition: PropertyDefinition) => definition.upload?.part ?? definition.field;
+
 /** Whether a property can be edited at all: by its own editor, or by the built-in one. */
 export const hasEditor = (definition: PropertyDefinition) => !!definition.renderEdit || hasBuiltInEditor(definition);
 

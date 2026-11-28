@@ -72,9 +72,10 @@ const oneVideoAtMost = (_asset: FileEntry, section: MediaSection, choices: reado
 /**
  * The playground's libraries, on two backends: this site's, a root a kind, whose videos are
  * delivered by HLS and so previewed by its own player, and show their renditions, poster and tracks
- * by definitions of their own, and a stock library's, read-only. This site's take uploads of their
- * own kind, asking first what its backend should make of them, but documents, which it takes as
- * they are; and what's uploaded can be processed again from its view.
+ * by definitions of their own, which take subtitles, audio tracks and a poster uploaded into them, and
+ * a stock library's, read-only. This site's take uploads of their own kind, asking first what its
+ * backend should make of them, but documents, which it takes as they are; and what's uploaded can be
+ * processed again from its view.
  */
 const libraries: MediaSectionGroup[] = [
     {

@@ -40,6 +40,7 @@ export type {
     TrashResult,
     UpdateManyOptions,
     UploadOptions,
+    UploadPartOptions,
     UploadResult,
 } from "./adapter";
 export type { AdapterIds, Clipboard, ClipboardLookup, ClipboardPart } from "./clipboard";
@@ -131,10 +132,12 @@ export type {
     PropertyParams,
     PropertyRenderParams,
     PropertyType,
+    PropertyUpload,
 } from "./property-definition";
 export type {
     CountTarget,
     EditableField,
+    PartUploads,
     PropertiesItem,
     PropertiesSubject,
     PropertySave,
@@ -202,6 +205,7 @@ export type {
     RefusedName,
     UploadFailure,
     UploadItem,
+    UploadPartTarget,
     UploadPlace,
     UploadStatus,
 } from "./upload";

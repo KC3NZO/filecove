@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { useFormSend } from "../../hooks/use-form-send";
 import { useLocale } from "../../hooks/use-locale";
 import { isolate, joinIsolated } from "../../utils/bidi";
-import { acceptsFile, uploadPatterns } from "../../utils/files";
+import { acceptPatterns, acceptsFile, uploadPatterns } from "../../utils/files";
 import { FileTypeIcon } from "../icons/file-icon";
 import Icon from "../icons/icon";
 import Button from "../ui/button";
@@ -21,6 +21,7 @@ import type {
     MediaSection,
     MediaUploadCheck,
     MediaUploadForm,
+    UploadPartTarget,
 } from "../../types";
 
 interface MediaUploadProps {
@@ -41,6 +42,12 @@ interface MediaUploadProps {
      * was asked for; undefined for an upload. Its way back goes to the asset.
      */
     replacing?: FileEntry;
+    /**
+     * The asset and the part of it the files given go into, from a property's Upload in its view, with
+     * the types the part takes (`PropertyUpload.accept`); undefined for an upload. Its way back goes to
+     * the asset.
+     */
+    intoPart?: UploadPartTarget & { accept?: string };
     onCancel: () => void;
     /**
      * Sends the files, with what the upload form holds, with no form nothing, and the folders to make
@@ -106,16 +113,30 @@ const tally = (
  * this open, saying why; or, with nothing left to send, why, with Close. Shown only when there's
  * something to ask or to say, and always for folders, which it reads first, saying what groups they
  * make, as the upload form is asked of every file they hold. Before a file is put in an asset's place
- * (`replacing`), the same over the asset's view, with Replace.
+ * (`replacing`), the same over the asset's view, with Replace; before files go into a part of an asset
+ * (`intoPart`), the same over its view, with the part's own form and the types it takes.
  */
-const MediaUpload = ({ section, levelName, adapter, check, form, replacing, onCancel, onUpload }: MediaUploadProps) => {
+const MediaUpload = ({
+    section,
+    levelName,
+    adapter,
+    check,
+    form,
+    replacing,
+    intoPart,
+    onCancel,
+    onUpload,
+}: MediaUploadProps) => {
     const { text, describeAccepted, formatSize } = useLocale();
     const noteId = useId();
     const { sending: checking, failure, errors, send, abort } = useFormSend(text.mediaUploadRefused);
     const { files, refused, folders, groups, misnamed } = check;
-    const patterns = uploadPatterns(section);
+    const patterns = intoPart ? acceptPatterns(intoPart.accept) : uploadPatterns(section);
     const types = patterns ? describeAccepted(patterns) : "";
-    const library = isolate(section.label);
+    // What takes only those types: the library, or the part, by its property's label.
+    const library = isolate(intoPart?.label ?? section.label);
+    // The asset the step is over, whose view its way back goes to.
+    const over = replacing ?? intoPart?.entry;
     const [reads, setReads] = useState<ReadGroup[]>(() => groups.map(() => READING));
     // The library's patterns as the step showed, which the folders are read by, as an app may hand a new
     // library object every render.
@@ -177,6 +198,8 @@ const MediaUpload = ({ section, levelName, adapter, check, form, replacing, onCa
     const params = {
         files: allFiles,
         replacing,
+        partOf: intoPart?.entry,
+        part: intoPart?.part,
         section,
         adapter,
         values,
@@ -217,16 +240,22 @@ const MediaUpload = ({ section, levelName, adapter, check, form, replacing, onCa
     );
     const firstName = files[0]?.name ?? groups.find(({ name }) => !lost.includes(name))?.name ?? groups[0]?.name ?? "";
 
+    const uploadTitle = sending
+        ? text.uploadTitle(files.length + groups.length - lost.length, isolate(firstName), isolate(levelName))
+        : refused.length + misnamed.length + lost.length > 0
+          ? text.uploadFailedTitle(
+                refused.length + folders.length + misnamed.length + lost.length,
+                isolate(refused[0]?.name ?? misnamed[0]?.name ?? lost[0]),
+            )
+          : text.uploadFoldersFailedTitle(folders.length, isolate(folders[0]?.name ?? ""));
+    const partTitle =
+        intoPart &&
+        (sending
+            ? text.mediaPartTitle(files.length, intoPart.label, isolate(intoPart.entry.name))
+            : text.mediaPartRefusedTitle(refused.length, intoPart.label, isolate(intoPart.entry.name)));
     const title = replacing
         ? (sending ? text.mediaReplaceTitle : text.mediaReplaceRefusedTitle)(isolate(replacing.name))
-        : sending
-          ? text.uploadTitle(files.length + groups.length - lost.length, isolate(firstName), isolate(levelName))
-          : refused.length + misnamed.length + lost.length > 0
-            ? text.uploadFailedTitle(
-                  refused.length + folders.length + misnamed.length + lost.length,
-                  isolate(refused[0]?.name ?? misnamed[0]?.name ?? lost[0]),
-              )
-            : text.uploadFoldersFailedTitle(folders.length, isolate(folders[0]?.name ?? ""));
+        : (partTitle ?? uploadTitle);
 
     const notes = [
         groups.length > 0 && text.mediaUploadFoldersNote,
@@ -266,7 +295,7 @@ const MediaUpload = ({ section, levelName, adapter, check, form, replacing, onCa
     return (
         <MediaStep
             title={title}
-            backLabel={replacing ? text.mediaBackToAsset(isolate(replacing.name)) : text.mediaBackToLibrary(levelName)}
+            backLabel={over ? text.mediaBackToAsset(isolate(over.name)) : text.mediaBackToLibrary(levelName)}
             onBack={leave}
             note={sending && typeof ready === "string" ? ready : undefined}
             noteId={noteId}

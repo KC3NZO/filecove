@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { PropertyDisplay } from "../src";
 import { DOCUMENT_LANGUAGES, DOCUMENT_TYPES } from "./media-filters";
+import { audioTrackUpload, posterUpload, subtitlesUpload } from "./media-parts";
 import { coverField, galleryField, posterField, teaserField } from "./media-relation";
 import { pollRenditions } from "./mocks/mock-media";
 import { ButtonBase, Chip, Text } from "./ui";
@@ -93,14 +94,25 @@ const JobList = ({ value, entry }: PropertyRenderParams) => {
     );
 };
 
-/** A video's audio tracks or subtitles, each with the backend's marks: the default, the forced. */
+/**
+ * A video's audio tracks or subtitles, each with the backend's marks: the default, the forced; or
+ * "None", as the row shows while it has none, its Upload button there to add some.
+ */
 const TrackList = ({ value }: PropertyRenderParams) => {
     const tracks = (value as Track[] | undefined) ?? [];
 
+    if (tracks.length === 0) {
+        return (
+            <Text variant="body2" color="secondary">
+                None
+            </Text>
+        );
+    }
+
     return (
         <ul className={styles.list}>
-            {tracks.map((track) => (
-                <li key={track.language} className={styles.track}>
+            {tracks.map((track, index) => (
+                <li key={`${track.language}-${index}`} className={styles.track}>
                     <span>{track.language}</span>
                     {track.default && <Chip label="Default" />}
                     {track.forced && <Chip variant="outlined" label="Forced" />}
@@ -274,10 +286,26 @@ export const videoProperties: PropertyDefinitionGroup[] = [
         id: "delivery",
         title: "Delivery",
         properties: [
-            { field: "poster", label: "Poster", editable: true, render: (params) => <PosterPicker {...params} /> },
+            {
+                field: "poster",
+                label: "Poster",
+                editable: true,
+                upload: posterUpload,
+                render: (params) => <PosterPicker {...params} />,
+            },
             { field: "renditions", label: "Renditions", render: (params) => <JobList {...params} /> },
-            { field: "audioTracks", label: "Audio tracks", render: (params) => <TrackList {...params} /> },
-            { field: "subtitles", label: "Subtitles", render: (params) => <TrackList {...params} /> },
+            {
+                field: "audioTracks",
+                label: "Audio tracks",
+                upload: audioTrackUpload,
+                render: (params) => <TrackList {...params} />,
+            },
+            {
+                field: "subtitles",
+                label: "Subtitles",
+                upload: subtitlesUpload,
+                render: (params) => <TrackList {...params} />,
+            },
             { field: "manifest", label: "Manifest", type: "string", kind: "url", copyable: true },
         ],
     },

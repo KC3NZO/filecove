@@ -110,6 +110,9 @@ export const createPropertiesCache = () => {
     // The latest properties that came for each entry, by adapter and id, to stand in while an entry
     // listed anew as it changed is asked about again.
     const latest = new WeakMap<FileAdapter, Map<string, EntryProperties>>();
+    // The entries to ask about again, by adapter and id, whatever entry object shows them, as something
+    // their listing doesn't show changed them, such as a part uploaded into an asset.
+    const renewed = new WeakMap<FileAdapter, Set<string>>();
     // Edits being saved, or that failed, by adapter, then entry and field, so they outlive the panel
     // moving on to something else, and show again as it comes back.
     const saves = new WeakMap<FileAdapter, Map<string, PropertySave>>();
@@ -134,6 +137,11 @@ export const createPropertiesCache = () => {
     };
 
     const standInOf = (entry: FileEntry, adapter: FileAdapter) => latest.get(adapter)?.get(entry.id);
+
+    const isRenewed = (entry: FileEntry, adapter: FileAdapter) => renewed.get(adapter)?.has(entry.id) ?? false;
+
+    // Whether what came for an entry is to be shown as it is, rather than asked for again.
+    const settled = (entry: FileEntry, adapter: FileAdapter) => details.has(entry) && !isRenewed(entry, adapter);
 
     const keepLatest = (entry: FileEntry, adapter: FileAdapter, value: EntryProperties) => {
         let kept = latest.get(adapter);
@@ -292,9 +300,19 @@ export const createPropertiesCache = () => {
          */
         details(entry: FileEntry, adapter: FileAdapter): Requested<EntryProperties> | undefined {
             const state = details.get(entry);
-            const before = state ? undefined : standInOf(entry, adapter);
+
+            if (state && !isRenewed(entry, adapter)) {
+                return state;
+            }
+
+            const before = standInOf(entry, adapter);
 
             return before ? { status: "loading", progress: before } : state;
+        },
+
+        /** Whether an entry's properties are to be asked for: they haven't come, or are to be asked again. */
+        wantsDetails(entry: FileEntry, adapter: FileAdapter) {
+            return !settled(entry, adapter);
         },
 
         /**
@@ -304,9 +322,11 @@ export const createPropertiesCache = () => {
          * haven't come yet.
          */
         wantDetails(entry: FileEntry, adapter: FileAdapter) {
-            if (details.has(entry) || !adapter.properties) {
+            if (settled(entry, adapter) || !adapter.properties) {
                 return () => undefined;
             }
+
+            const again = isRenewed(entry, adapter);
 
             const controller = new AbortController();
             const { signal } = controller;
@@ -320,11 +340,12 @@ export const createPropertiesCache = () => {
                         )
                         .then((state) => {
                             // An edit saved meanwhile has set them, as they are after it.
-                            if (signal.aborted || details.has(entry)) {
+                            if (signal.aborted || settled(entry, adapter)) {
                                 return;
                             }
 
                             details.set(entry, state);
+                            renewed.get(adapter)?.delete(entry.id);
 
                             if (state.status === "ready") {
                                 keepLatest(entry, adapter, state.value);
@@ -333,7 +354,8 @@ export const createPropertiesCache = () => {
                             notify();
                         });
                 },
-                standInOf(entry, adapter) ? SETTLE_AFTER : ASK_AFTER,
+                // Asked again at once for a change that's done, as uploading a part is by then.
+                standInOf(entry, adapter) && !again ? SETTLE_AFTER : ASK_AFTER,
             );
 
             return () => {
@@ -349,6 +371,23 @@ export const createPropertiesCache = () => {
         forgetDetails(entry: FileEntry, adapter: FileAdapter) {
             details.delete(entry);
             latest.get(adapter)?.delete(entry.id);
+            notify();
+        },
+
+        /**
+         * Asks again about an entry's properties, by its id, whatever entry object shows it, what came
+         * before standing in meanwhile, quietly: for a change its listing doesn't show, such as a part
+         * uploaded into an asset, which leaves it listed as it was.
+         */
+        renewDetails(entry: FileEntry, adapter: FileAdapter) {
+            let kept = renewed.get(adapter);
+
+            if (!kept) {
+                kept = new Set();
+                renewed.set(adapter, kept);
+            }
+
+            kept.add(entry.id);
             notify();
         },
 

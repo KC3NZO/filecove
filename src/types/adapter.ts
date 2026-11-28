@@ -452,6 +452,21 @@ export interface ReplaceOptions extends OperationOptions {
     values?: Readonly<Record<string, unknown>>;
 }
 
+/** Passed to `uploadPart`. */
+export interface UploadPartOptions extends OperationOptions {
+    /**
+     * Reports how much of the file has been sent, as `upload`'s does. Calling it is optional; without
+     * it the file shows as being sent with no figure.
+     */
+    onProgress: (loaded: number, total: number) => void;
+    /**
+     * What the part's upload form held as the user sent the file (`PropertyUpload.form`), such as a
+     * subtitle's language or whether it's forced; the same object for every file sent together, and
+     * kept for Try again. Undefined where the part asks nothing of its files.
+     */
+    values?: Readonly<Record<string, unknown>>;
+}
+
 /** Passed to `content`. */
 export interface ContentOptions {
     /**
@@ -778,6 +793,22 @@ export interface FileAdapter {
      * message beside the file in the upload panel. Without it, nothing is offered.
      */
     replace?(entry: FileEntry, file: File, options: ReplaceOptions): Promise<FileEntry | void>;
+    /**
+     * Uploads a file into a part of an asset, from the media manager's asset view: a subtitle or an
+     * audio track into a video, a poster of its own, a transcript into a piece of audio. The asset
+     * stays, with its id and wherever it's used; the file becomes part of it, as the backend decides.
+     * `part` is the app's name for it, which a property it defines says it takes files into
+     * (`PropertyDefinition.upload`), such as "subtitles", so the backend knows where it goes, and
+     * `values` what the part's form asked of it, such as a subtitle's language. The file is checked
+     * against the part's `accept` first. Sent as `upload` is, with its progress, cancel and Try again
+     * in the upload panel. Resolve with the asset as it now is, when the backend has it at hand;
+     * either way its properties are asked for again and the library is listed again, so list the
+     * asset with `FileEntry.processing` while what's made of the new part is being made, and it's
+     * followed as an upload's is. Reject with an `Error` to show its message beside the file in the
+     * upload panel and under the property, such as a language it has subtitles in already. Without
+     * it, nothing is offered.
+     */
+    uploadPart?(entry: FileEntry, part: string, file: File, options: UploadPartOptions): Promise<FileEntry | void>;
     /**
      * Says where a file's contents are, for the preview or to download it (`purpose`): a URL to load
      * them from, or the bytes. For the preview, a URL is used as it is, in an `<img>`, `<video>`,

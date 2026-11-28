@@ -135,6 +135,13 @@ export const fmClasses = {
     property: "fm-property",
     /** `PropertyDisplay`'s links or tags. */
     propertyDisplay: "fm-property-display",
+    /** A property's button uploading files into the part of an asset it shows (`PropertyDefinition.upload`). */
+    propertyUpload: "fm-property-upload",
+    /**
+     * The files being uploaded into a property's part, under it, each a `li` with `data-status`
+     * (`queued`, `uploading`, `failed`).
+     */
+    propertyPartUploads: "fm-property-part-uploads",
     /** The preview's dialog. */
     preview: "fm-preview",
     /** The preview's top, with the name, the counter and the actions. */
