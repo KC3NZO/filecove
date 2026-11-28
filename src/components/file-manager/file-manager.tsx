@@ -10,6 +10,7 @@ import { MovingContext } from "../../contexts/moving-context";
 import { useAnnouncer } from "../../hooks/use-announcer";
 import { useClipboardFollow } from "../../hooks/use-clipboard-follow";
 import { useControlled } from "../../hooks/use-controlled";
+import { useRecreatedWarning, useRootChecks } from "../../hooks/use-dev-checks";
 import { useDownloadQueue } from "../../hooks/use-download-queue";
 import { useEntryDrag } from "../../hooks/use-entry-drag";
 import { useForkRef } from "../../hooks/use-fork-ref";
@@ -1385,6 +1386,18 @@ const FileManager = ({
     const selecting = openKey !== null && selectingKey === openKey;
     const rootRef = useRef<HTMLDivElement>(null);
     const rootElementRef = useForkRef(rootRef, ref);
+    // Development only: the stylesheet, the root's height, and an adapter or a slot made each render.
+    useRootChecks(rootRef, "FileManager");
+    useRecreatedWarning("FileManager", () => ({
+        adapter,
+        ...Object.fromEntries(
+            (groups ?? (singleSection ? [{ sections: [singleSection] }] : []))
+                .flatMap((group) => group.sections)
+                .filter((section) => section.adapter)
+                .map((section) => [`adapter\` of section \`${section.id}`, section.adapter]),
+        ),
+        ...Object.fromEntries(Object.entries(slots).map(([name, slot]) => [`slots.${name}`, slot])),
+    }));
     // Handed to what portals out of the file manager, so it runs the same way (`DirectionContext`).
     const direction = useTextDirection(rootRef);
     const panelRef = useRef<HTMLDivElement>(null);

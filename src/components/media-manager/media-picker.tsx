@@ -4,6 +4,7 @@ import type { ComponentPropsWithoutRef, Ref } from "react";
 import { DataContext } from "../../contexts/data-context";
 import { LocaleContext } from "../../contexts/locale-context";
 import { useForkRef } from "../../hooks/use-fork-ref";
+import { useRecreatedWarning, useRootChecks } from "../../hooks/use-dev-checks";
 import { useLocaleValue } from "../../hooks/use-locale";
 import { useTextDirection } from "../../hooks/use-text-direction";
 import { createFolderStore } from "../../store/folder-store";
@@ -235,6 +236,12 @@ const MediaPicker = <V,>({
     const keptEntries = countLimit(limits?.keptEntries, 0);
     const rootRef = useRef<HTMLDivElement>(null);
     const handleRootRef = useForkRef(rootRef, ref);
+    // Development only: the stylesheet, the root's height, and an adapter or a slot made each render.
+    useRootChecks(rootRef, "MediaPicker");
+    useRecreatedWarning("MediaPicker", () => ({
+        adapter,
+        ...Object.fromEntries(Object.entries(slots).map(([name, slot]) => [`slots.${name}`, slot])),
+    }));
     const direction = useTextDirection(rootRef);
 
     // Set before the parts' own effects ask for anything as they mount.
