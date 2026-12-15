@@ -59,6 +59,41 @@ export const outsideDeleted = (place: FileManagerLocation, ids: ReadonlySet<stri
 };
 
 /**
+ * A place in `from` after entries were `moved`, by the ids they had, each with what it is now when
+ * that's known, into the folder at `to` of another section or the same: where the folder it's in, or at,
+ * went. Undefined when none of them holds it, and null when where it is now isn't known, as below a folder
+ * with another id, `across` adapters always, the ids may be others too. With `same`, its own id has to be
+ * the one it had, as what's listed there goes by it. A section rooted in a moved folder keeps its root, the
+ * consumer's, so a place in it is where the folder went.
+ */
+export const placeAfterMove = (
+    from: Section,
+    trail: readonly FolderRef[],
+    moved: ReadonlyMap<string, FileEntry | undefined>,
+    to: { section: Section; trail: readonly FolderRef[]; across: boolean },
+    same = false,
+): { section: Section; trail: FolderRef[] } | null | undefined => {
+    const steps = [{ id: from.rootId, name: from.label }, ...trail];
+    const depth = steps.findIndex((step) => moved.has(step.id));
+
+    if (depth === -1) {
+        return undefined;
+    }
+
+    const now = moved.get(steps[depth].id);
+    const renumbered = !now || to.across || now.id !== steps[depth].id;
+
+    if (!now || (renumbered && (same || depth < steps.length - 1))) {
+        return null;
+    }
+
+    return {
+        section: to.section,
+        trail: [...to.trail, { id: now.id, name: now.name }, ...steps.slice(depth + 1)],
+    };
+};
+
+/**
  * How a menu names the folder at `trail` of `section`: by its name, or the section's label at the
  * root, with the section and the folders above it under it, to tell folders of one name apart.
  */

@@ -164,6 +164,13 @@ export const acceptsFile = (patterns: readonly string[] | null, file: File) => {
 };
 
 /**
+ * Whether a section or library takes a file uploaded: its type, by `acceptUploads`, while it takes any
+ * at all. What's uploaded into a folder a move took elsewhere is held to the rules it has there.
+ */
+export const takesFile = (section: Section, file: File) =>
+    takesUploads(section) && acceptsFile(uploadPatterns(section), file);
+
+/**
  * Whether files being dragged in could match, from what a drag tells before the drop: each file's
  * type, but not its name. So with an extension among the patterns, or a file of no type (a folder,
  * or a type the browser doesn't know), they may, and the check at the drop decides.

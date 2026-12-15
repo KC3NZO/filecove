@@ -27,7 +27,12 @@ import type {
 interface UploadPanelProps {
     items: UploadItem[];
     onCancel: (id: number) => void;
+    /**
+     * Tries a failed or cancelled upload again. Offered on the rows of those that `canRetry` takes,
+     * every one of them without it.
+     */
     onRetry: (id: number) => void;
+    canRetry?: (item: UploadItem) => boolean;
     /**
      * Shows a finished upload in the folder it went into. Offered on the rows of finished uploads
      * that `canShow` takes, every one of them without it, and on none without `onShow`.
@@ -49,7 +54,8 @@ interface UploadPanelProps {
 interface UploadRowProps {
     item: UploadItem;
     onCancel: (id: number) => void;
-    onRetry: (id: number) => void;
+    /** Tries it again; missing when it can't be. */
+    onRetry?: (id: number) => void;
     /** Shows the finished upload in its folder; missing when it can't be. */
     onShow?: (item: UploadItem) => void;
     placeOf?: (item: FileUploadItem) => string | undefined;
@@ -237,7 +243,7 @@ const UploadRow = ({ item, onCancel, onRetry, onShow, placeOf }: UploadRowProps)
     const [showFailures, setShowFailures] = useState(false);
     const failuresId = useId();
 
-    let action: ReactNode;
+    let action: ReactNode = null;
 
     if (isActive(item)) {
         action = (
@@ -262,7 +268,7 @@ const UploadRow = ({ item, onCancel, onRetry, onShow, placeOf }: UploadRowProps)
                 </div>
             </>
         );
-    } else {
+    } else if (onRetry) {
         action = (
             <TooltipIconButton size="small" label={text.uploadRetry(isolate(name))} onClick={() => onRetry(id)}>
                 <Icon name="refresh" fontSize="small" />
@@ -328,6 +334,7 @@ const UploadPanel = ({
     items,
     onCancel,
     onRetry,
+    canRetry,
     onShow,
     canShow,
     placeOf,
@@ -411,7 +418,7 @@ const UploadPanel = ({
                             key={item.id}
                             item={item}
                             onCancel={onCancel}
-                            onRetry={onRetry}
+                            onRetry={!canRetry || canRetry(item) ? onRetry : undefined}
                             onShow={onShow && (!canShow || canShow(item)) ? onShow : undefined}
                             placeOf={placeOf}
                         />

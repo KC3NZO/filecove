@@ -169,6 +169,19 @@ export interface FolderUploadOptions {
     folderEntry?: FileEntry;
 }
 
+/**
+ * What an upload goes by from now on, as a move took what it goes into to another section or library
+ * (`UploadQueue.changeRules`).
+ */
+export interface UploadRules {
+    /** The files taken there: a file on its own that isn't fails, and those of a folder are left out. */
+    accepts: (file: File) => boolean;
+    /** Why a file on its own isn't taken, shown on its row. */
+    refusal?: string;
+    /** Makes a folder upload's folders in place of the adapter's `createFolder`. */
+    makeFolder?: FolderMaker;
+}
+
 /** A name the backend's own rules refuse (the adapter's `checkName`), with its message. */
 export interface RefusedName {
     name: string;
