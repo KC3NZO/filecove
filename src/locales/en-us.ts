@@ -559,8 +559,10 @@ export const enUS: LocaleText = {
     mediaMove: "Move",
     mediaMoveHere: "Move here",
     mediaMoveNoGroups: "No groups in here",
+    mediaMoveChooseLibrary: "Choose a library first.",
     mediaMoveAlreadyHere: "It's here already.",
     mediaMoveAllHere: "They're all here already.",
+    mediaShowMoved: "Show",
     mediaDeleteWarning: (count, hasGroups) => {
         if (!hasGroups) {
             return "This can't be undone.";

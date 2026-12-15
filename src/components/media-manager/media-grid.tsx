@@ -93,6 +93,8 @@ interface MediaGridProps {
     draggedIds?: ReadonlySet<string>;
     /** A group as somewhere what's dragged could be dropped, by its index; without it, nothing in the grid takes drops. */
     dropTargetOf?: (index: number) => DropTarget | undefined;
+    /** The level open as somewhere what's dragged could be dropped, anywhere in it but on a group. */
+    levelDropTarget?: DropTarget;
     /** Delete on what's selected, while browsing. */
     onDelete?: () => void;
     /** Escape on what's selected, while browsing. */
@@ -203,6 +205,7 @@ const MediaGrid = ({
     onDragStart,
     draggedIds,
     dropTargetOf,
+    levelDropTarget,
     onDelete,
     onClearSelection,
     status,
@@ -452,10 +455,12 @@ const MediaGrid = ({
 
     // A group takes what's dragged onto it, by the frame's rules; a drag resting on one goes in, whether
     // it takes it or not, but for one being dragged, whose insides what's dragged can't go into. Files
-    // dragged in from outside go in the same way, to be dropped in the group they open.
+    // dragged in from outside go in the same way, to be dropped in the group they open. Off the groups,
+    // the level open takes it, whose panel is outlined then, so what went into a level by resting on it
+    // can be let go there. A group refusing it isn't a way into the level, which would surprise.
     const drop = useDropTarget({
         targetsAt: (event) => {
-            const target = dropTargetOf?.(indexAt(event));
+            const target = dropTargetOf?.(indexAt(event)) ?? levelDropTarget;
 
             return target ? [target] : [];
         },
@@ -467,6 +472,9 @@ const MediaGrid = ({
             }
         },
     });
+
+    const dropHandlers = (dropTargetOf || levelDropTarget) && drop.handlers;
+    const dropsHere = !!levelDropTarget && drop.dropKey === levelDropTarget.key;
 
     // A long-press on one, by touch or pen, which the frame takes to add it to what's selected and to
     // drag what's selected as the finger moves on.
@@ -489,7 +497,7 @@ const MediaGrid = ({
         const Failed = slots.error;
 
         return (
-            <div className={cx(styles.root, fmClasses.mediaGrid)}>
+            <div className={cx(styles.root, fmClasses.mediaGrid)} data-drop-target={dropsHere} {...dropHandlers}>
                 {header}
                 <div role="alert" className={cx(styles.state, fmClasses.state)}>
                     {Failed ? (
@@ -512,7 +520,7 @@ const MediaGrid = ({
         const Loading = slots.loading;
 
         return (
-            <div className={cx(styles.root, fmClasses.mediaGrid)}>
+            <div className={cx(styles.root, fmClasses.mediaGrid)} data-drop-target={dropsHere} {...dropHandlers}>
                 {header}
                 <div className={cx(styles.state, fmClasses.state)}>
                     {Loading ? <Loading label={text.loading} /> : <CircularProgress aria-label={text.loading} />}
@@ -533,7 +541,7 @@ const MediaGrid = ({
         }
 
         return (
-            <div className={cx(styles.root, fmClasses.mediaGrid)}>
+            <div className={cx(styles.root, fmClasses.mediaGrid)} data-drop-target={dropsHere} {...dropHandlers}>
                 {header}
                 <div role="status" className={cx(styles.state, fmClasses.state)}>
                     {drawn ?? (
@@ -548,7 +556,7 @@ const MediaGrid = ({
     }
 
     return (
-        <div className={cx(styles.root, fmClasses.mediaGrid)}>
+        <div className={cx(styles.root, fmClasses.mediaGrid)} data-drop-target={dropsHere} {...dropHandlers}>
             {busy && <LinearProgress className={styles.bar} aria-label={text.loading} />}
             {header}
             {uploads.length > 0 && (
@@ -600,7 +608,6 @@ const MediaGrid = ({
                         setGrabbed(entries[index]?.id ?? null);
                         onDragStart(index, event);
                     }}
-                    {...(dropTargetOf && drop.handlers)}
                 >
                     {lines.indexes.map((index) => {
                         const entry = entries[index];

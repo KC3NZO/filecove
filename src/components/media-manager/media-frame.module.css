@@ -51,6 +51,17 @@
     @container media-manager (min-width: 1040px) {
         margin-bottom: var(--_fm-panel-gap);
     }
+
+    /* The level open would take what's dragged: outlined here, as the panel doesn't scroll with it. */
+    &:has(> .grid > [data-drop-target="true"])::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 2;
+        border: 2px solid var(--_fm-primary);
+        border-radius: inherit;
+        pointer-events: none;
+    }
 }
 
 /*
@@ -66,6 +77,13 @@
     &[data-covered="true"] {
         visibility: hidden;
     }
+}
+
+/* Takes no room: what a finished move says is placed by it, over what's above it in the panel. */
+.notice {
+    position: relative;
+    flex-shrink: 0;
+    height: 0;
 }
 
 /*
