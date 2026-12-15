@@ -98,6 +98,7 @@ interface PartUploadListProps {
     items: readonly FileUploadItem[];
     onCancel: (id: number) => void;
     onRetry: (id: number) => void;
+    canRetry: (item: FileUploadItem) => boolean;
 }
 
 interface PictureProps {
@@ -220,7 +221,7 @@ const Spinner = ({ label }: SpinnerProps) => <CircularProgress size={14} aria-la
  * Waiting, how far it's got, or why it failed, a bar while it's sent, and a way to call it off, or to
  * try it again. The upload panel has them too; here they show where they'll land.
  */
-const PartUploadList = ({ label, items, onCancel, onRetry }: PartUploadListProps) => {
+const PartUploadList = ({ label, items, onCancel, onRetry, canRetry }: PartUploadListProps) => {
     const { text, formatPercent } = useLocale();
 
     return (
@@ -228,7 +229,8 @@ const PartUploadList = ({ label, items, onCancel, onRetry }: PartUploadListProps
             aria-label={text.propertiesPartUploads(label)}
             className={cx(styles.partUploads, fmClasses.propertyPartUploads)}
         >
-            {items.map(({ id, file, status, progress, error }) => {
+            {items.map((item) => {
+                const { id, file, status, progress, error } = item;
                 const active = status === "queued" || status === "uploading";
                 let state = text.uploadQueued;
 
@@ -253,13 +255,15 @@ const PartUploadList = ({ label, items, onCancel, onRetry }: PartUploadListProps
                                 <Icon name="close" fontSize="small" />
                             </TooltipIconButton>
                         ) : (
-                            <TooltipIconButton
-                                size="small"
-                                label={text.uploadRetry(isolate(file.name))}
-                                onClick={() => onRetry(id)}
-                            >
-                                <Icon name="refresh" fontSize="small" />
-                            </TooltipIconButton>
+                            canRetry(item) && (
+                                <TooltipIconButton
+                                    size="small"
+                                    label={text.uploadRetry(isolate(file.name))}
+                                    onClick={() => onRetry(id)}
+                                >
+                                    <Icon name="refresh" fontSize="small" />
+                                </TooltipIconButton>
+                            )
                         )}
                         {status === "uploading" && (
                             <LinearProgress
@@ -687,6 +691,7 @@ const PropertiesPanel = ({
                         items={sending}
                         onCancel={takesParts.cancel}
                         onRetry={takesParts.retry}
+                        canRetry={takesParts.canRetry}
                     />
                 )}
                 {failed && (definition.render || toggles) && (

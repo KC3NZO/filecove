@@ -1,4 +1,4 @@
-import { isValidElement, useEffect, useRef } from "react";
+import { isValidElement, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import Text from "../ui/text";
@@ -8,6 +8,11 @@ import styles from "./media-form.module.css";
 interface MediaFormBodyProps<P> {
     form: { render(params: P): ReactNode };
     params: P;
+}
+
+interface PickFormBodyProps<P> extends MediaFormBodyProps<P> {
+    /** The library the pick is in now, by its id. */
+    sectionId: string;
 }
 
 interface ChoiceMessagesProps {
@@ -49,6 +54,24 @@ export const MediaFormBody = <P,>({ form, params }: MediaFormBodyProps<P>) => {
     });
 
     return drawn;
+};
+
+/**
+ * A pick's form, which may be open as the pick moves to another library, whose form may be another, with
+ * hooks of its own. The same form object goes on as it was, so what's being typed isn't interrupted, and
+ * another starts over, what it holds being kept with the pick. Only a new library starts one over, as an
+ * app may make its form afresh at each call.
+ */
+export const PickFormBody = <P,>({ form, params, sectionId }: PickFormBodyProps<P>) => {
+    const [last, setLast] = useState({ form, sectionId, start: 0 });
+
+    if (last.form !== form || last.sectionId !== sectionId) {
+        const another = last.form !== form && last.sectionId !== sectionId;
+
+        setLast({ form, sectionId, start: another ? last.start + 1 : last.start });
+    }
+
+    return <MediaFormBody key={last.start} form={form} params={params} />;
 };
 
 /** A pick's own errors, above its form. */

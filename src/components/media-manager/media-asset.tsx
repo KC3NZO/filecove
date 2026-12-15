@@ -78,6 +78,7 @@ interface MediaAssetProps {
     partUploads: readonly FileUploadItem[];
     onCancelUpload: (id: number) => void;
     onRetryUpload: (id: number) => void;
+    canRetryUpload: (item: FileUploadItem) => boolean;
     /** Whether any of those is shown over it: it's hidden, but stays as it was, and takes the focus back. */
     covered: boolean;
     /** Whether it can be deleted, which shows the Delete button. */
@@ -354,6 +355,7 @@ const MediaAsset = ({
     partUploads,
     onCancelUpload,
     onRetryUpload,
+    canRetryUpload,
     covered,
     deletable,
     onDeleted,
@@ -456,8 +458,9 @@ const MediaAsset = ({
             items,
             cancel: onCancelUpload,
             retry: onRetryUpload,
+            canRetry: canRetryUpload,
         };
-    }, [onUploadPart, partUploads, onCancelUpload, onRetryUpload]);
+    }, [onUploadPart, partUploads, onCancelUpload, onRetryUpload, canRetryUpload]);
 
     return (
         <section
