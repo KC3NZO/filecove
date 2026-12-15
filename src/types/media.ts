@@ -4,7 +4,7 @@ import type { AssetState, FileAdapter, FileEntry } from "./adapter";
 import type { IconSource } from "./icon";
 import type { FilePreviewer } from "./previewer";
 import type { FieldErrors, PropertyDefinitionGroup } from "./property-definition";
-import type { FolderRef, Section } from "./section";
+import type { FolderRef, Section, SectionImports } from "./section";
 
 /**
  * The one kind of asset a media manager's library holds, which decides the shape of its tiles
@@ -378,6 +378,21 @@ export type MediaAssetDraw = (params: Omit<MediaAssetParams, "section">) => Reac
 export interface MediaSection
     extends Pick<Section, "id" | "label" | "icon" | "rootId" | "adapter" | "readOnly" | "acceptUploads"> {
     kind: MediaKind;
+    /**
+     * Which other libraries' assets and groups can be moved into this one, of those that could be:
+     * libraries of the same `kind` served by the same adapter object, whose `move` moves them itself,
+     * with nothing downloaded or uploaded. It only narrows that: a library never takes from one of
+     * another kind, or served by another adapter, whatever is set here. A `readOnly` library takes
+     * nothing, and one rooted at a group never takes that group. Moving within the library is always
+     * allowed as far as this goes.
+     *
+     * - `true`: every such library.
+     * - `false`: none.
+     * - `{ allow: [...] }`: only those with these ids.
+     * - `{ deny: [...] }`: every one but those with these ids.
+     * @default true
+     */
+    importFrom?: SectionImports;
     /**
      * How this library may show its assets, the first as it starts: `["list"]` only as rows,
      * `["grid", "list"]` as tiles with a button in the header switching to rows. Without it, there's

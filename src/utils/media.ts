@@ -3,6 +3,7 @@ import { acceptPatterns, acceptsFile, uploadPatterns } from "./files";
 import { freeName } from "./names";
 import { allows } from "./permissions";
 import { hasEditor } from "./property-value";
+import { importsFrom } from "./sections";
 
 import type {
     AssetHold,
@@ -89,6 +90,28 @@ export const pickFormOf = (
 /** What a library says of groups going into a level, the group open or `null` at its root; nothing unsaid. */
 export const groupRule = (section: MediaSection, parent: FileEntry | null) =>
     typeof section.createGroups === "function" ? section.createGroups(parent) : section.createGroups;
+
+/**
+ * Whether a library takes these entries, listed in `source`, moved into it, `adapter` serving the
+ * libraries with none of their own: one of the same kind served by the same adapter object, which moves
+ * them itself, whose `importFrom` takes them from there, and that isn't rooted at a group among them,
+ * which would go inside itself. Neither may be `readOnly`, as nothing is moved into such a library or
+ * out of it. Its own entries it takes by the same rule, which then asks only that it isn't `readOnly`.
+ * What the entries' and the levels' own permissions say is asked apart. A library rooted deeper inside a
+ * group among them can't be told from here, as ids are never parsed, so the backend refuses that.
+ */
+export const takesFrom = (
+    target: MediaSection,
+    source: MediaSection,
+    entries: readonly FileEntry[],
+    adapter: FileAdapter,
+) =>
+    target.kind === source.kind &&
+    (target.adapter ?? adapter) === (source.adapter ?? adapter) &&
+    !target.readOnly &&
+    !source.readOnly &&
+    importsFrom(target, source) &&
+    !entries.some(({ id }) => id === target.rootId);
 
 /**
  * The form a group made at a level of a library is asked by: the library's own, where its adapter takes
