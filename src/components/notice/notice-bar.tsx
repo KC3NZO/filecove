@@ -52,8 +52,8 @@ const LEAVE_FOR = 195;
  * A notice over the bottom of the content, as a snackbar is: what a change did, with Undo, and Show
  * for what a restore put back, listing the folders it went back to when there are several, or why
  * an undo did nothing. It goes after `SHOW_FOR`, which waits while the pointer is over it, the focus
- * in it or its list open, or with its ✕ or Escape. Screen readers hear its message from the file
- * manager's live region, so it isn't one itself.
+ * in it or its list open, or with its ✕ or Escape. Screen readers hear its message from the live
+ * region of the component showing it, so it isn't one itself.
  */
 const NoticeBar = ({
     notice,
