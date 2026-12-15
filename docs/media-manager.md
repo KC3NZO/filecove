@@ -75,6 +75,8 @@ While it's only browsed, as a library screen of your app is, what's selected is 
 - What's selected is the level's: going elsewhere clears it. Your header `actions` get it as `choices`.
 - When your backend refuses some of a delete, report what went with `onEntryDone` and reject saying why (see [the adapter's `delete`](adapter.md#delete)): what went is gone at once, the rest are named under your message, and Delete tries only them again.
 
+**Resolve your adapter's `move` with the entries as they now are** (`{ entries }`, or each through `onEntryDone(entry, made)`; see [Copying, moving, the trash and undo](copy-move-trash-undo.md)). It's how a pick follows its asset to where it went: without them, a pick of an asset moved, or in a group moved, is taken out, as its id may have changed, and a warning says so in development.
+
 While the media manager takes picks, the selection is what's picked, and moving, deleting and changing fields stay one at a time, in an asset's view.
 
 ### Edit fields…

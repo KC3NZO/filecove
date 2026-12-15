@@ -95,6 +95,24 @@ export const useRecreatedWarning = (name: string, watched: () => Record<string, 
     }
 };
 
+let warnedOfUnknownMove = false;
+
+/**
+ * In development, warns once of an adapter whose `move` doesn't say what it made of what it moved, as
+ * something picked went with it: its id may have changed, so it's taken out, with nothing on the screen
+ * saying why.
+ */
+export const warnOfUnknownMove = (name: string) => {
+    if (process.env.NODE_ENV !== "production" && !warnedOfUnknownMove) {
+        warnedOfUnknownMove = true;
+        console.error(
+            `${name}: the adapter's \`move\` didn't say what the entries it moved are now, so those picked were taken out, ` +
+                "as their ids may have changed. Resolve with them, `{ entries }`, one for each entry given, in their order, " +
+                "or hand each to `onEntryDone` as its second argument.",
+        );
+    }
+};
+
 /**
  * In development, once the page has loaded and the root is shown, warns when the component's
  * stylesheet isn't in the page (no `filecove/styles.css` or `styles.layer.css` imported), or when

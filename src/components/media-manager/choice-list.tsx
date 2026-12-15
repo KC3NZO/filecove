@@ -21,6 +21,8 @@ import type { AssetHold, FileAdapter, MediaChoice } from "../../types";
 interface ChoiceListProps {
     /** What's selected, in every library, in the order it's handed over in. */
     choices: readonly MediaChoice[];
+    /** What each is known by here (`ChoicesPane`'s `keyOf`). */
+    keyOf: (choice: MediaChoice) => string;
     /** Serves the libraries that don't bring their own adapter, for the thumbnails. */
     adapter: FileAdapter;
     /** Whether the app has details for each pick, which a row's button, a click and Enter open. */
@@ -39,6 +41,8 @@ interface ChoiceListProps {
 
 interface ChoiceRowProps {
     choice: MediaChoice;
+    /** What the list knows it by, to find its element. */
+    rowKey: string;
     adapter: FileAdapter;
     index: number;
     count: number;
@@ -104,11 +108,13 @@ const LONG_PRESS = 350;
 const EDGE = 32;
 const SCROLL_STEP = 10;
 
+/** A pick's key, by its library and its asset. */
 export const choiceKey = ({ asset, section }: MediaChoice) => `${section.id}\u0000${asset.id}`;
 
 /** One asset selected: its thumbnail, or its type's icon, its name and library, to drag or move, its details and a button taking it out. */
 const ChoiceRow = ({
     choice,
+    rowKey,
     adapter,
     index,
     count,
@@ -146,7 +152,7 @@ const ChoiceRow = ({
                 role="button"
                 tabIndex={tabStop ? 0 : -1}
                 data-handle
-                data-key={choiceKey(choice)}
+                data-key={rowKey}
                 data-lifted={lifted}
                 aria-label={text.mediaChoiceItem(name, formatNumber(index + 1), formatNumber(count))}
                 aria-describedby={
@@ -221,6 +227,7 @@ const ChoiceRow = ({
  */
 const ChoiceList = ({
     choices,
+    keyOf,
     adapter,
     hasDetails,
     returnFocusTo,
@@ -246,7 +253,7 @@ const ChoiceList = ({
     // A drag just dropped, whose click isn't one.
     const draggedRef = useRef(false);
     const [said, setSaid] = useState<Said | null>(null);
-    const keys = choices.map(choiceKey);
+    const keys = choices.map(keyOf);
     const count = keys.length;
     const tabStop = focusKey !== null && keys.includes(focusKey) ? focusKey : keys[0];
 
@@ -643,6 +650,7 @@ const ChoiceList = ({
                 {choices.map((choice, index) => (
                     <ChoiceRow
                         key={keys[index]}
+                        rowKey={keys[index]}
                         choice={choice}
                         adapter={adapter}
                         index={index}

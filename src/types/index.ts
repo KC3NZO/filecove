@@ -207,6 +207,7 @@ export type {
     UploadItem,
     UploadPartTarget,
     UploadPlace,
+    UploadRules,
     UploadStatus,
 } from "./upload";
 export type {

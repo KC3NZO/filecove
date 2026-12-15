@@ -42,13 +42,22 @@ import {
     mayAccept,
     pickedFolder,
     picksFolders,
+    takesFile,
     takesUploads,
     uploadPatterns,
 } from "../../utils/files";
 import { groupByFolder, groupedEntries, requestGroups, selectionRequest } from "../../utils/groups";
 import { isHidden } from "../../utils/hidden";
 import { countLimit, delayLimit } from "../../utils/limits";
-import { folderLeft, folderOf, outsideDeleted, placeName, renameInPlace, samePlace } from "../../utils/navigation";
+import {
+    folderLeft,
+    folderOf,
+    outsideDeleted,
+    placeAfterMove,
+    placeName,
+    renameInPlace,
+    samePlace,
+} from "../../utils/navigation";
 import { pathOf, pathProblemText, resolvePath } from "../../utils/path";
 import {
     allows,
@@ -3094,7 +3103,13 @@ const FileManager = ({
             const into = folderOf(shown, upload.location.trail);
             const name = item.kind === "file" ? item.file.name : item.name;
 
-            arrive({ adapter: item.adapter, folderId: into.id, entryId: item.entryId, name: upload.name, show: true });
+            arrive({
+                adapter: item.adapter,
+                folderId: into.id,
+                entryId: item.entryId,
+                name: item.kind === "file" ? upload.name : name,
+                show: true,
+            });
             stopSearching();
 
             if (!samePlace(upload.location, place)) {
@@ -3529,6 +3544,112 @@ const FileManager = ({
         ],
     );
 
+    // Uploads follow what a move took elsewhere, by the ids it had, each with what it is now when that's
+    // known: where "Show in folder" goes, by what it put there or the folder it went into, should that be
+    // one of them or in one, what's still to be sent or tried again, and in another section, the files it
+    // takes. One whose folder's id isn't known any more is neither shown nor tried again. A section rooted
+    // in a moved folder keeps its root, the consumer's, so what went there is shown where the folder went.
+    const followUploads = useCallback(
+        (
+            served: FileAdapter,
+            moved: ReadonlyMap<string, FileEntry | undefined>,
+            through: FileAdapter,
+            into: Section,
+            trail: FolderRef[],
+        ) => {
+            const across = through !== served;
+
+            uploads.queue.getItems().forEach((item) => {
+                const upload = uploadPlaces.current.get(item.id);
+                const from = upload && sectionsById.get(upload.location.sectionId);
+
+                if (!upload || !from || item.adapter !== served) {
+                    return;
+                }
+
+                const itself = item.entryId !== undefined && moved.has(item.entryId);
+                const now = item.entryId === undefined ? undefined : moved.get(item.entryId);
+                const after = itself
+                    ? now && { section: into, trail }
+                    : placeAfterMove(from, upload.location.trail, moved, { section: into, trail, across });
+
+                if (after === undefined && !itself) {
+                    return;
+                }
+
+                if (!after) {
+                    uploadPlaces.current.delete(item.id);
+
+                    return;
+                }
+
+                upload.location = { sectionId: after.section.id, trail: after.trail };
+
+                if (now) {
+                    upload.name = now.name;
+                }
+
+                if (into.id !== from.id) {
+                    const patterns = uploadPatterns(into);
+
+                    uploads.queue.changeRules(item.id, {
+                        accepts: (file) => takesFile(into, file),
+                        refusal: patterns
+                            ? localeValue.text.uploadTypesOnly(
+                                  isolate(into.label),
+                                  localeValue.describeAccepted(patterns),
+                              )
+                            : undefined,
+                    });
+                }
+            });
+            uploads.queue.follow(served, moved, { folder: folderOf(into, trail) }, through);
+        },
+        [uploads.queue, sectionsById, localeValue],
+    );
+
+    // So do the other copies and moves in the panel, where they go and where they're from, to be tried again
+    // there. One whose folders' ids aren't known any more isn't, nor one from a folder with another id, as
+    // the ids of the entries it takes may be others too.
+    const followTransfers = useCallback(
+        (
+            served: FileAdapter,
+            moved: ReadonlyMap<string, FileEntry | undefined>,
+            through: FileAdapter,
+            into: Section,
+            trail: FolderRef[],
+        ) => {
+            const to = { section: into, trail, across: through !== served };
+
+            transferPlaces.current.forEach((transfer, id) => {
+                const item = transfers.queue.getItems().find((each) => each.id === id);
+                const { clipboard, section: target, trail: targetTrail } = transfer.request;
+                const goes =
+                    item?.targetAdapter === served ? placeAfterMove(target, targetTrail, moved, to) : undefined;
+                const parts = clipboard.parts.map((part) => {
+                    const after =
+                        part.adapter === served ? placeAfterMove(part.section, part.trail, moved, to, true) : undefined;
+
+                    return after === undefined ? part : after && { ...part, ...after };
+                });
+
+                if (goes === null || parts.some((part) => part === null)) {
+                    transfer.retriable = false;
+
+                    return;
+                }
+
+                transfer.request = {
+                    ...transfer.request,
+                    clipboard: { ...clipboard, parts: parts.filter((part) => part !== null) },
+                    section: goes?.section ?? target,
+                    trail: goes?.trail ?? targetTrail,
+                };
+            });
+        },
+        [transfers.queue],
+    );
+
     // As a copy or move ends, what it may have changed is listed again, however it ended, since the
     // adapter can't take back what it has done: the destination, through the adapter serving it, the
     // source after a move, and after a Replace or Merge, the folders merged into, all the way down.
@@ -3569,7 +3690,22 @@ const FileManager = ({
 
                 if (kind === "move" && transfer && gone.length > 0) {
                     const { section: into, trail } = transfer.request;
+                    const pairs = outcome === "done" ? madePairs(entries, made, item.conflict) : null;
+                    const nowOf = new Map([
+                        ...went.map((each) => [each.entry, each.made] as const),
+                        ...(pairs ?? []).map((pair) => [pair.from, pair.to] as const),
+                    ]);
+                    // Those skipped for their name stayed, as the user chose or the adapter found.
+                    const stayed = new Set(transfer.skipped);
+                    const left = gone.filter(
+                        (entry) =>
+                            nowOf.get(entry) || !(stayed.has(entry) || (pairs && item.conflict === "skip")),
+                    );
 
+                    const moved = new Map(left.map((entry) => [entry.id, nowOf.get(entry)]));
+
+                    followUploads(served, moved, targetAdapter, into, trail);
+                    followTransfers(served, moved, targetAdapter, into, trail);
                     handleMoved(served, gone, { sectionId: into.id, trail });
                 }
 
@@ -3592,7 +3728,7 @@ const FileManager = ({
                 settleBatch(batch, transfer?.skipped ?? [], target);
             }
         },
-        [relist, relistTransferred, handleMoved, settleBatch, announce, localeValue],
+        [relist, relistTransferred, followUploads, followTransfers, handleMoved, settleBatch, announce, localeValue],
     );
 
     useLayoutEffect(() => {
@@ -3733,6 +3869,26 @@ const FileManager = ({
         [sectionsById, adapter, moving],
     );
 
+    // A failed or cancelled upload can be tried again while its section is there, served as it was, and
+    // still takes it, and the folder it goes into, or the one made of it, hasn't gone (see `revise` and
+    // `followUploads`) nor is on its way elsewhere.
+    const canRetryUpload = useCallback(
+        (item: UploadItem) => {
+            const upload = uploadPlaces.current.get(item.id);
+            const into = upload && sectionsById.get(upload.location.sectionId);
+            const held = movingThrough(moving, item.adapter);
+
+            return (
+                !!into &&
+                (into.adapter ?? adapter) === item.adapter &&
+                (item.kind === "folder" ? takesUploads(into) : takesFile(into, item.file)) &&
+                !(item.entryId !== undefined && held.has(item.entryId)) &&
+                !folderMoving(into, upload.location.trail, held)
+            );
+        },
+        [sectionsById, adapter, moving],
+    );
+
     // Tries a failed copy or move again as a paste, so the destination's names are checked again,
     // since part of it may have gone through, and the user chooses afresh; it stays in the panel
     // until the new one starts, as the user may cancel. The entries the adapter reported gone before
@@ -3832,10 +3988,22 @@ const FileManager = ({
             const dropped = dropFolders(fromAdapter, folderIdsOf(gone));
 
             revise((visited) => (showing.has(visited.sectionId) ? outsideDeleted(visited, dropped) : visited));
+            // Nor is a folder's upload tried again once the folder made of it is gone, as what's left of it
+            // would go into an id that's dead.
+            uploads.queue.getItems().forEach((item) => {
+                if (
+                    item.kind === "folder" &&
+                    item.adapter === fromAdapter &&
+                    item.entryId !== undefined &&
+                    goneIds.has(item.entryId)
+                ) {
+                    uploadPlaces.current.delete(item.id);
+                }
+            });
             setClipboard((prev) => prev && withoutEntries(prev, fromAdapter, goneIds, dropped, mayBeBelow));
             changePreview(fromAdapter, (entry) => (goneIds.has(entry.id) ? null : entry));
         },
-        [dropFolders, mayBeRootedBelow, revise, sectionsOf, changePreview],
+        [dropFolders, mayBeRootedBelow, revise, sectionsOf, uploads.queue, changePreview],
     );
 
     // Each adapter's entries, as ids mean something only to their own.
@@ -4252,6 +4420,16 @@ const FileManager = ({
             // are followed, and those that may be below it otherwise are looked for again. The
             // preview shows a renamed file by its new name, under its new id.
             if (before) {
+                // What an upload put there under the old name is looked for by the new one, should its id
+                // not be known any more.
+                uploads.queue.getItems().forEach((item) => {
+                    const upload = uploadPlaces.current.get(item.id);
+
+                    if (upload && item.adapter === served && item.entryId === before.id) {
+                        upload.name = entry.name;
+                    }
+                });
+                uploads.queue.follow(served, new Map([[before.id, entry]]));
                 setClipboard(
                     (prev) => prev && withRenamed(prev, served, before, entry, dropped, mayBeBelow),
                 );
@@ -4294,7 +4472,17 @@ const FileManager = ({
                 });
             }
         },
-        [openKey, sectionsOf, dropFolders, mayBeRootedBelow, revealInTree, revise, changePreview, announce],
+        [
+            openKey,
+            sectionsOf,
+            dropFolders,
+            mayBeRootedBelow,
+            uploads.queue,
+            revealInTree,
+            revise,
+            changePreview,
+            announce,
+        ],
     );
 
     const handleNamed = useCallback(
@@ -6063,6 +6251,7 @@ const FileManager = ({
                                                                 items={uploads.items}
                                                                 onCancel={uploads.queue.cancel}
                                                                 onRetry={uploads.queue.retry}
+                                                                canRetry={canRetryUpload}
                                                                 onShow={showUpload}
                                                                 canShow={canShowUpload}
                                                                 onCancelAll={uploads.queue.cancelAll}

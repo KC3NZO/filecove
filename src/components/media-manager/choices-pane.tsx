@@ -24,6 +24,11 @@ import type { AssetHold, FileAdapter, MediaChoice, SlotAttributes } from "../../
 interface ChoicesPaneProps {
     /** What's selected, in every library, in the order it's handed over in. */
     choices: readonly MediaChoice[];
+    /**
+     * What each is known by here, which stays as it was when its library or its asset's id changes, as a
+     * move may change both, so its details stay open and its row keeps the focus; its `choiceKey` without it.
+     */
+    keyOf?: (choice: MediaChoice) => string;
     /** Serves the libraries that don't bring their own adapter, for the thumbnails. */
     adapter: FileAdapter;
     /**
@@ -118,6 +123,7 @@ const ChoiceDetails = ({ choice, adapter, hold, children, onShowInLibrary }: Cho
  */
 const ChoicesPane = ({
     choices,
+    keyOf = choiceKey,
     adapter,
     multiple,
     renderDetails,
@@ -144,7 +150,7 @@ const ChoicesPane = ({
     // The one whose details closed with the focus in them, which takes it back in the list.
     const [returnFocus, setReturnFocus] = useState<string | null>(null);
     const count = choices.length;
-    const open = detailsKey === null ? undefined : choices.find((choice) => choiceKey(choice) === detailsKey);
+    const open = detailsKey === null ? undefined : choices.find((choice) => keyOf(choice) === detailsKey);
     // One at a time, the one selected, shown with its details in the list's place.
     const only = multiple ? undefined : choices[0];
 
@@ -183,7 +189,7 @@ const ChoicesPane = ({
 
     const openDetails = (choice: MediaChoice) => {
         setReturnFocus(null);
-        setDetailsKey(choiceKey(choice));
+        setDetailsKey(keyOf(choice));
     };
 
     return (
@@ -251,7 +257,7 @@ const ChoicesPane = ({
                     )}
                     {only ? (
                         <ChoiceDetails
-                            key={choiceKey(only)}
+                            key={keyOf(only)}
                             choice={only}
                             adapter={adapter}
                             hold={holdOf(only)}
@@ -262,6 +268,7 @@ const ChoicesPane = ({
                     ) : count > 0 ? (
                         <ChoiceList
                             choices={choices}
+                            keyOf={keyOf}
                             adapter={adapter}
                             hasDetails={!!renderDetails}
                             returnFocusTo={returnFocus}

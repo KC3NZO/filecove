@@ -15,6 +15,7 @@ import type {
     UploadItem,
     UploadPartTarget,
     UploadResult,
+    UploadRules,
     UploadStatus,
 } from "../types";
 
@@ -56,6 +57,8 @@ interface FileStep {
     tried?: boolean;
     /** What the adapter resolved with once it's sent, when it said anything. */
     result?: UploadResult;
+    /** The folder it went into has another id since, so the id it had there may mean nothing (`follow`). */
+    lost?: boolean;
     /** The entry whose file it's put in place of, through the adapter's `replace`; none for an upload. */
     replaces?: FileEntry;
     /** The asset it's sent into as a part of it, through the adapter's `uploadPart`; none for an upload. */
@@ -101,14 +104,17 @@ interface Job {
     item: UploadItem;
     /** The folder uploaded, as the check settled it; none for a file on its own. */
     upload?: FolderUpload;
-    /** Files a folder upload leaves out for their type. */
+    /** The files taken: those of a folder upload that aren't are left out, and one on its own fails (`refusal`). */
     accepts?: (file: File) => boolean;
+    refusal?: string;
     /** Makes a folder upload's folders in place of the adapter's `createFolder`. */
     makeFolder?: FolderMaker;
     /** The entry of the folder a folder upload goes into, when the host has it. */
     folderEntry?: FileEntry;
     /** A folder upload's folder, once read. */
     root?: FolderStep;
+    /** Whether that folder, not read yet, is there already, to be found by its name (`follow`). */
+    there?: boolean;
     reading: boolean;
     /** Every file to send, once known. */
     files: FileStep[];
@@ -132,6 +138,8 @@ interface Job {
     unlisted: number;
 }
 
+const isWaiting = (step: Step) => step.state === "waiting";
+
 const messageOf = (error: unknown) => (error instanceof Error && error.message ? error.message : undefined);
 
 /**
@@ -146,8 +154,34 @@ const checkName = (adapter: FileAdapter, name: string, kind: FileEntry["kind"], 
     }
 };
 
+// The files of a folder that couldn't be made or opened, those sent before it moved left out.
 const countFiles = (folder: FolderStep): number =>
-    folder.folders.reduce((count, child) => count + countFiles(child), folder.files.length);
+    folder.folders.reduce(
+        (count, child) => count + countFiles(child),
+        folder.files.filter((file) => file.state !== "done").length,
+    );
+
+/**
+ * Has a folder made or merged into already, and those in it, found again by their names, as the one
+ * it's in has another id now, so theirs may have changed with it. One that failed waits to be tried
+ * again, and one never made has no id to lose.
+ */
+const findAgain = (folder: FolderStep) => {
+    if (folder.id !== undefined) {
+        folder.name = folder.entry?.name ?? folder.name;
+        folder.id = undefined;
+        folder.entry = undefined;
+        folder.tried = true;
+        folder.merge = false;
+        folder.holds = undefined;
+
+        if (folder.state === "done") {
+            folder.state = "waiting";
+        }
+    }
+
+    folder.folders.forEach(findAgain);
+};
 
 /**
  * A folder read, as steps: its files that `accepts` takes, collected in `found`, and its folders,
@@ -356,10 +390,10 @@ export const createUploadQueue = (
                 error,
                 file: step.file,
                 progress: step.progress,
-                entryId: step.result?.entry.id,
-                entry: step.result?.entry,
+                entryId: step.lost ? undefined : step.result?.entry.id,
+                entry: step.lost ? undefined : step.result?.entry,
                 existing: step.result?.existing,
-                trail: step.result?.trail,
+                trail: step.lost ? undefined : step.result?.trail,
                 replaces: step.replaces,
                 partOf: step.partOf,
             };
@@ -381,7 +415,8 @@ export const createUploadQueue = (
         ]);
 
         folder.taken = taken;
-        folder.folders.forEach((child) => {
+        // One opened again, as it has another id since, may hold some done, under way or failed already.
+        folder.folders.filter(isWaiting).forEach((child) => {
             const there = folder.holds?.get(child.name);
 
             if (there?.kind === "folder" && allows("write", there.permissions)) {
@@ -395,17 +430,20 @@ export const createUploadQueue = (
 
             job.ready.push(child);
         });
-        folder.files.forEach((file) => job.ready.push(file));
+        folder.files.forEach((file) => isWaiting(file) && job.ready.push(file));
     };
 
-    // Readies every step that hasn't been done, from the start or after a failure or a cancel. A
-    // folder made already isn't made again, nor a file sent sent again.
+    // Readies every step waiting that can start, from the start, or after a failure, a cancel or a
+    // folder found under another id. A folder made already isn't made again, nor a file sent sent
+    // again, and what waits in a folder that isn't there yet comes once it is (`opened`).
     const requeue = (job: Job) => {
         job.ready = [];
         job.next = 0;
 
         const ready = (step: Step) => {
-            step.state = "waiting";
+            if (!isWaiting(step)) {
+                return;
+            }
 
             if (step.kind === "file") {
                 step.progress = undefined;
@@ -422,13 +460,34 @@ export const createUploadQueue = (
             }
 
             folder.folders.forEach(visit);
-            folder.files.forEach((file) => file.state !== "done" && ready(file));
+            folder.files.forEach(ready);
         };
 
         if (job.root) {
             visit(job.root);
-        } else if (job.files[0] && job.files[0].state !== "done") {
-            ready(job.files[0]);
+        } else {
+            job.files.forEach(ready);
+        }
+    };
+
+    // Has what failed wait again, as an upload is tried again.
+    const resetFailed = (job: Job) => {
+        const reset = (step: Step) => {
+            if (step.state === "failed") {
+                step.state = "waiting";
+            }
+
+            if (step.kind === "folder") {
+                step.folders.forEach(reset);
+            } else if (isWaiting(step)) {
+                step.progress = undefined;
+            }
+        };
+
+        job.files.forEach(reset);
+
+        if (job.root) {
+            reset(job.root);
         }
     };
 
@@ -442,6 +501,10 @@ export const createUploadQueue = (
         step.state = "running";
         active += 1;
 
+        if (step.kind === "file") {
+            step.lost = undefined;
+        }
+
         // A cancelled step no longer belongs to its job.
         const owns = () => job.running.get(step) === controller;
 
@@ -450,7 +513,14 @@ export const createUploadQueue = (
 
             if (!owns()) {
                 // A folder made after all, once its upload was cancelled, isn't made again.
-                if (!failed && step.kind === "folder" && !step.merge && step.state === "waiting") {
+                if (
+                    !failed &&
+                    job.cancelled &&
+                    step.kind === "folder" &&
+                    !step.merge &&
+                    step.id !== undefined &&
+                    isWaiting(step)
+                ) {
                     step.state = "done";
                 }
 
@@ -512,6 +582,9 @@ export const createUploadQueue = (
 
                     const listed = await listAll(adapter, step.id as string, signal);
 
+                    // An adapter may answer all the same once it's called off.
+                    signal.throwIfAborted();
+
                     if (allows("write", listed.permissions)) {
                         step.holds = listed.holds;
 
@@ -522,6 +595,7 @@ export const createUploadQueue = (
                         step.parent?.taken ??
                         new Set((await listAll(adapter, targetOf(job, step) as string, signal)).holds.keys());
 
+                    signal.throwIfAborted();
                     step.name = freeName(step.name, taken, { keptBothName });
                     taken.add(step.name);
                     step.merge = false;
@@ -540,14 +614,19 @@ export const createUploadQueue = (
                         step.name,
                     );
 
+                    signal.throwIfAborted();
+
                     if (there?.kind === "folder") {
+                        const holds =
+                            step.folders.length + step.files.length > 0
+                                ? (await listAll(adapter, there.id, signal)).holds
+                                : undefined;
+
+                        signal.throwIfAborted();
                         step.id = there.id;
                         step.entry = there;
                         step.merge = true;
-
-                        if (step.folders.length + step.files.length > 0) {
-                            step.holds = (await listAll(adapter, there.id, signal)).holds;
-                        }
+                        step.holds = holds;
 
                         return;
                     }
@@ -574,6 +653,12 @@ export const createUploadQueue = (
                         throw new Error("Not supported here.");
                     }
 
+                    // Called off, it only counts while its upload stays cancelled, and the folder it
+                    // went in has the id it had.
+                    if (!owns() && !(job.cancelled && isWaiting(step) && targetOf(job, step) === into)) {
+                        return;
+                    }
+
                     step.id = made.id;
                     step.entry = made;
 
@@ -587,6 +672,10 @@ export const createUploadQueue = (
                         notify();
                     }
                 };
+
+                if (!step.into && job.accepts && !job.accepts(step.file)) {
+                    throw new Error(job.refusal);
+                }
 
                 // A file put in an asset's place keeps the asset's name and id, so there's no name to
                 // check nor anything for it to clash with.
@@ -664,17 +753,40 @@ export const createUploadQueue = (
         show(job);
     };
 
+    // Leaves a file of a folder upload out for its type, as if it had been as the folder was read.
+    const leaveOut = (job: Job, step: FileStep, folder: FolderStep) => {
+        folder.files = folder.files.filter((file) => file !== step);
+        job.files = job.files.filter((file) => file !== step);
+        job.size -= step.file.size;
+        job.skipped += 1;
+    };
+
     // Starts steps that can, in the order their uploads were added, while there are free slots.
     const pump = () => {
         for (const job of jobs.values()) {
+            let left = false;
+
             while (active < maxActive && job.next < job.ready.length) {
-                start(job, job.ready[job.next]);
+                const step = job.ready[job.next];
+
+                // Only where its rules have changed since it was read, as it was held to them then.
+                if (step.kind === "file" && step.into && job.accepts && !job.accepts(step.file)) {
+                    leaveOut(job, step, step.into);
+                    left = true;
+                } else {
+                    start(job, step);
+                }
+
                 job.next += 1;
             }
 
             if (job.next > 0 && job.next === job.ready.length) {
                 job.ready = [];
                 job.next = 0;
+            }
+
+            if (left) {
+                show(job);
             }
 
             if (active >= maxActive) {
@@ -685,11 +797,11 @@ export const createUploadQueue = (
 
     // Reads a folder upload's folder, then queues what's in it, unless it was cancelled meanwhile.
     const read = (job: Job) => {
-        const upload = job.upload as FolderUpload;
-
         job.reading = true;
-        upload.source.read().then(
+        (job.upload as FolderUpload).source.read().then(
             (contents) => {
+                // As it is by now, as a move may have changed where it goes meanwhile (`follow`).
+                const upload = job.upload as FolderUpload;
                 const found: FileStep[] = [];
                 const skipped = { count: 0 };
                 const root = toSteps(contents, undefined, job.accepts, found, skipped) as FolderStep;
@@ -698,6 +810,7 @@ export const createUploadQueue = (
                 root.id = upload.mergeInto;
                 root.entry = upload.mergeInto !== undefined ? upload.merged : undefined;
                 root.merge = upload.mergeInto !== undefined;
+                root.tried = !!job.there;
                 job.reading = false;
                 job.root = root;
                 job.files = found;
@@ -749,6 +862,21 @@ export const createUploadQueue = (
         listed: [],
         unlisted: 0,
     });
+
+    // Calls off what's under way on a folder upload's folder, or on those in it, as the ids it was asked
+    // with may mean nothing now. Files being sent are left to end.
+    const callOff = (job: Job, folder: FolderStep) => {
+        const controller = job.running.get(folder);
+
+        if (controller) {
+            controller.abort();
+            job.running.delete(folder);
+            active -= 1;
+            folder.state = "waiting";
+        }
+
+        folder.folders.forEach((child) => callOff(job, child));
+    };
 
     // An upload that reached the adapter may have made the file or folder by the time it's aborted,
     // so the folder it was going into is listed again. What was under way is waiting again, to be
@@ -990,12 +1118,159 @@ export const createUploadQueue = (
                     read(job);
                 }
             } else {
+                resetFailed(job);
                 requeue(job);
             }
 
             show(job);
             pump();
             notify();
+        },
+
+        /**
+         * Follows entries a move through `adapter` took into `into`, by the ids they had, each with
+         * what it is now when the adapter said, so what's still to be sent, or tried again, goes to
+         * them rather than to ids that may mean nothing: the asset a file is put in place of or sent
+         * into a part of, the folder uploads go into, the one made of a folder uploaded, and those in
+         * it. What's in a folder whose id changed may have other ids too, so the folders made there are
+         * found again by name before anything more goes in them, and what a file became there isn't
+         * known any more. Files under way are left to end.
+         * Without `into`, they stayed in their folder, as renamed; `into.entry` is that folder's, when
+         * the host has it, as for `addFolders`. `through` serves where they are now, when it's another
+         * adapter, as a file manager's section may have, whose ids are never those of `adapter`.
+         */
+        follow(
+            adapter: FileAdapter,
+            moved: ReadonlyMap<string, FileEntry | undefined>,
+            into?: { folder: FolderRef; entry?: FileEntry },
+            through: FileAdapter = adapter,
+        ) {
+            const renumbered = (id: string, now: FileEntry) => now.id !== id || through !== adapter;
+            let followed = false;
+
+            // A folder of a folder uploaded that was moved or renamed, itself or one in it, which is found
+            // in another adapter only with the whole upload. Returns whether ids changed under it.
+            const followStep = (job: Job, folder: FolderStep): boolean => {
+                const now = folder.id === undefined ? undefined : moved.get(folder.id);
+
+                if (folder.id === undefined || !now || (folder.parent && through !== adapter)) {
+                    return folder.folders.map((child) => followStep(job, child)).some(Boolean);
+                }
+
+                const changed = renumbered(folder.id, now);
+
+                if (changed) {
+                    callOff(job, folder);
+                    folder.folders.forEach(findAgain);
+                }
+
+                followed = true;
+                folder.id = now.id;
+                folder.entry = now;
+
+                return changed;
+            };
+
+            jobs.forEach((job) => {
+                if (job.item.adapter !== adapter) {
+                    return;
+                }
+
+                const active = isActive(job.item);
+                const { root } = job;
+                const file = job.upload ? undefined : job.files.at(0);
+                const asset = file?.replaces ?? file?.partOf?.entry;
+                const assetNow = asset && moved.get(asset.id);
+                const sentNow = file?.result && !file.lost ? moved.get(file.result.entry.id) : undefined;
+                const madeId = root ? root.id : job.upload?.mergeInto;
+                const madeNow = madeId === undefined ? undefined : moved.get(madeId);
+                const holder = job.item.folder;
+                const holderNow = moved.get(holder.id);
+                const before = root?.entry ?? job.upload?.merged;
+                let again = root ? followStep(job, root) : false;
+
+                if (file && assetNow) {
+                    file.replaces &&= assetNow;
+                    file.partOf &&= { ...file.partOf, entry: assetNow };
+                }
+
+                if (file?.result && sentNow) {
+                    // Where the adapter said it was isn't where it is now.
+                    file.result = { ...file.result, entry: sentNow, trail: into ? undefined : file.result.trail };
+                }
+
+                if (job.upload && madeNow) {
+                    job.upload = {
+                        ...job.upload,
+                        name: before && before.name !== madeNow.name ? madeNow.name : job.upload.name,
+                        ...(job.upload.mergeInto === undefined ? {} : { mergeInto: madeNow.id, merged: madeNow }),
+                    };
+                }
+
+                if (assetNow || madeNow || sentNow) {
+                    job.item = { ...job.item, adapter: through, folder: into?.folder ?? holder };
+
+                    if (into) {
+                        job.folderEntry = into.entry;
+                    }
+                } else if (holderNow) {
+                    if (renumbered(holder.id, holderNow)) {
+                        const at = file?.result?.trail?.at(-1);
+
+                        // One the adapter said is in another folder keeps its id there.
+                        if (file && (file.result || file.state === "running") && (!at || at.id === holder.id)) {
+                            file.lost = true;
+                        }
+
+                        if (root) {
+                            callOff(job, root);
+                            findAgain(root);
+                            again = true;
+                        } else if (job.upload && job.upload.mergeInto !== undefined) {
+                            job.upload = { ...job.upload, mergeInto: undefined, merged: undefined };
+                            job.there = true;
+                        }
+                    }
+
+                    job.item = {
+                        ...job.item,
+                        adapter: through,
+                        folder: { id: holderNow.id, name: holderNow.name },
+                    };
+                    job.folderEntry = holderNow;
+                } else if (!again) {
+                    return;
+                }
+
+                followed = true;
+
+                // What waited was readied for the folders as they were.
+                if (again && active) {
+                    requeue(job);
+                }
+
+                show(job);
+            });
+
+            if (followed) {
+                pump();
+                notify();
+            }
+        },
+
+        /**
+         * Has an upload go by other rules from now on, as a move took what it goes into to another
+         * section or library: the files it takes, and how a folder's folders are made. Files of a
+         * folder already sent stay, and those it takes no more are left out.
+         */
+        changeRules(id: number, { accepts, refusal, makeFolder }: UploadRules) {
+            const job = jobs.get(id);
+
+            if (job) {
+                job.accepts = accepts;
+                job.refusal = refusal;
+                job.makeFolder = makeFolder;
+            }
         },
 
         /**

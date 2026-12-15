@@ -444,6 +444,40 @@ export const uploadPlaceName = (among: readonly FileEntry[], library: MediaSecti
         : library.label;
 
 /**
+ * Where a move goes, written out: the group, or the library's label at its root, and for a group of
+ * another library than the one left (`from`), that library before it, as the group's name alone would
+ * read as one of the library open.
+ */
+export const movePlaceName = (group: FileEntry | undefined, library: MediaSection, from: MediaSection) =>
+    !group ? library.label : library.id === from.id ? group.name : joinIsolated([library.label, group.name], " › ");
+
+/**
+ * The way to a level after groups were moved or saved under another id (`nowOf`, by the ids they had,
+ * each with what it is now when that's known): with the one on it as it is now, under the groups it went
+ * into (`to`), or where it was without. Undefined when none is on it, and null when what it leads to isn't
+ * known, as below a group with another id the ids may be others too. With `same`, its last group has to
+ * keep the id it had, as what's listed there goes by it.
+ */
+export const trailAfter = (
+    trail: readonly FileEntry[],
+    nowOf: ReadonlyMap<string, FileEntry | undefined>,
+    to: readonly FileEntry[] | undefined,
+    same = false,
+): readonly FileEntry[] | null | undefined => {
+    const depth = trail.findIndex(({ id }) => nowOf.has(id));
+
+    if (depth === -1) {
+        return undefined;
+    }
+
+    const now = nowOf.get(trail[depth].id);
+
+    return !now || (now.id !== trail[depth].id && (same || depth < trail.length - 1))
+        ? null
+        : [...(to ?? trail.slice(0, depth)), now, ...trail.slice(depth + 1)];
+};
+
+/**
  * An asset as the backend's latest word on its processing has it, where its listing said it was
  * being processed: with how it stands now, or once it's done, as the backend handed it over, or
  * else as listed without it. What's listed without it is usable, whatever was said before.

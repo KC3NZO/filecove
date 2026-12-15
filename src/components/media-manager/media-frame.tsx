@@ -6,6 +6,7 @@ import { DragContext } from "../../contexts/drag-context";
 import { useAnnouncer } from "../../hooks/use-announcer";
 import { useAssetStates } from "../../hooks/use-asset-states";
 import { overlays, useChosenColumn } from "../../hooks/use-chosen-column";
+import { warnOfUnknownMove } from "../../hooks/use-dev-checks";
 import { useEntryDrag } from "../../hooks/use-entry-drag";
 import { useData, useFolder } from "../../hooks/use-folder";
 import { useFilesDrop, usePicksFolders } from "../../hooks/use-files-drop";
@@ -19,6 +20,7 @@ import type { PicksState } from "../../hooks/use-picks";
 import { useTransferQueue } from "../../hooks/use-transfer-queue";
 import { useSetting } from "../../hooks/use-setting";
 import { useUploadQueue } from "../../hooks/use-upload-queue";
+import { folderKey } from "../../store/folder-store";
 import { fmClasses } from "../../styles/classes";
 import mediaLayout from "../../styles/media-layout.module.css";
 import util from "../../styles/util.module.css";
@@ -27,7 +29,7 @@ import { isolate } from "../../utils/bidi";
 import { cx } from "../../utils/cx";
 import { focusLost } from "../../utils/dom";
 import { NO_ERRORS, choiceMessages, countErrorsAt } from "../../utils/field-errors";
-import { acceptsFile, carriesFiles, pickedFolder, takesUploads, uploadPatterns } from "../../utils/files";
+import { acceptsFile, carriesFiles, pickedFolder, takesFile, takesUploads, uploadPatterns } from "../../utils/files";
 import { isHidden } from "../../utils/hidden";
 import { countLimit } from "../../utils/limits";
 import {
@@ -44,9 +46,11 @@ import {
     holdOf,
     layoutsOf,
     mediaToolbarGroups,
+    movePlaceName,
     NO_GROUP_PICKS,
     pickFormOf,
     takesFrom,
+    trailAfter,
     uploadPlaceName,
     uploadPlaceOf,
     uploadWorksOf,
@@ -56,6 +60,7 @@ import {
 import { allows } from "../../utils/permissions";
 import { partNameOf } from "../../utils/property-value";
 import { holdsTerms, searchTerms } from "../../utils/search";
+import { isMoving } from "../../utils/transfer";
 import { NO_MODIFIERS, nextSelection } from "../../utils/selection";
 import { pressesKey, typesInField } from "../../utils/shortcut";
 import DragPreview from "../drag/drag-preview";
@@ -74,7 +79,7 @@ import GroupCreate from "./group-create";
 import LibraryList from "./library-list";
 import MediaAsset from "./media-asset";
 import MediaEditMany from "./media-edit-many";
-import { ChoiceMessages, MediaFormBody } from "./media-form";
+import { ChoiceMessages, PickFormBody } from "./media-form";
 import styles from "./media-frame.module.css";
 import MediaFilterChips from "./media-filter-chips";
 import MediaFilters from "./media-filters";
@@ -359,10 +364,23 @@ interface EditStep {
     form: MediaGroupForm;
 }
 
-/** Where a move under way is taking its asset or group: its library, and the groups open there. */
+/** Entries of one folder to be moved, with the library they're listed in. */
+interface MovePart extends FolderPart {
+    from: MediaSection;
+}
+
+/**
+ * Where a move under way is taking its assets or groups: the library they go into, the one they were in
+ * or another, by its id, and the groups open there; with the id of the one they were in (`fromId`), and
+ * the groups they were in there. Both follow what other moves take elsewhere, for it to be tried again.
+ */
 interface MovePlace {
+    fromId: string;
+    fromTrail: readonly FileEntry[];
     sectionId: string;
     trail: readonly FileEntry[];
+    /** Either is gone, or somewhere not known, or under an id not known, so it isn't tried again. */
+    lost?: boolean;
 }
 
 /** Where an upload went: its library, and the root or group in it, with the groups on the way there. */
@@ -375,6 +393,11 @@ interface UploadLevel {
      * already, or put it in another group.
      */
     placed?: UploadPlace;
+    /**
+     * A move since took it, or what it went into, somewhere not known, or under an id not known, so
+     * it's neither shown nor tried again.
+     */
+    lost?: boolean;
 }
 
 /**
@@ -391,6 +414,14 @@ interface Arrival {
 }
 
 /**
+ * The asset or group an upload is about, rather than the level it went into: the asset whose file it
+ * replaces, or goes into a part of, the one the backend had already or put elsewhere, or the group made
+ * of a folder.
+ */
+const subjectOf = (upload: UploadItem, { placed }: UploadLevel) =>
+    upload.kind === "folder" ? upload.entry : (upload.replaces ?? upload.partOf?.entry ?? placed?.entry);
+
+/**
  * The level an asset whose file is replaced, or files go into a part of, is at, which the panel's row
  * names and is listed again.
  */
@@ -402,6 +433,7 @@ const levelOfReplaced = ({ among }: Replacing, library: MediaSection) => ({
 const NO_ENTRIES: FileEntry[] = [];
 const NO_PART_UPLOADS: readonly FileUploadItem[] = [];
 const NO_IDS: ReadonlySet<string> = new Set();
+const NO_IDENTITIES: ReadonlyMap<string, string> = new Map();
 const NO_PICKS: Picks = { items: [], anchor: null };
 const NO_VALUES: Record<string, unknown> = {};
 const NO_ERROR_KEYS: readonly string[] = [];
@@ -555,7 +587,7 @@ const MediaFrame = ({
     slots,
     slotProps,
 }: MediaFrameProps) => {
-    const { text, foldLetters, compareNames, formatNumber, formatPercent } = useLocale();
+    const { text, describeAccepted, foldLetters, compareNames, formatNumber, formatPercent } = useLocale();
     const sections = useMemo(() => groups.flatMap((group) => group.sections), [groups]);
     const sectionsById = useMemo(() => new Map(sections.map((item) => [item.id, item])), [sections]);
     // Where it is, which the app may keep: the library shown and the groups gone into in it, or null
@@ -683,14 +715,17 @@ const MediaFrame = ({
     );
     // What the app is told is made as `choices` is, which needs the listing, and more below that needs
     // the picks, so it's reached through this.
-    const choicesOfRef = useRef<(items: readonly Pick[]) => MediaChoice[]>(() => []);
+    const choicesOfRef = useRef<(items: readonly Pick[], landed?: ReadonlySet<string>) => MediaChoice[]>(() => []);
+    // The picks moves that have just ended took elsewhere, by their keys there, until the next render, as
+    // the app is told of what's selected by the listings from before them.
+    const landedRef = useRef(NO_IDS);
     const { picks, setPicks, dropGone } = usePicks<Pick, NonNullable<Picks["anchor"]>, MediaChoice>({
         component: "MediaManager",
         value,
         defaultValue,
         onChange,
         given: picksGiven,
-        told: (items) => choicesOfRef.current(items).map(handedCopy),
+        told: (items) => choicesOfRef.current(items, landedRef.current).map(handedCopy),
         sameItem: sameToApp,
         keyOf: pickKey,
     });
@@ -723,9 +758,29 @@ const MediaFrame = ({
         },
         [setViewedValue],
     );
-    const [deletedIds, setDeletedIds] = useState<ReadonlySet<string>>(NO_IDS);
-    // The order the app was last handed the picks in, at Choose, by their keys, which the keys of
-    // the errors its backend answers go by.
+    // What's been deleted or moved from the level open, gone from it at once. Only from that level, as
+    // what was moved may keep its id where it went, which the user may open before this one is listed again.
+    const [levelGone, setLevelGone] = useState({ levelKey, ids: NO_IDS });
+    const deletedIds = levelGone.levelKey === levelKey ? levelGone.ids : NO_IDS;
+    const dropFromLevel = useCallback(
+        (ids: Iterable<string>) =>
+            setLevelGone((previous) => ({
+                levelKey,
+                ids: new Set([...(previous.levelKey === levelKey ? previous.ids : NO_IDS), ...ids]),
+            })),
+        [levelKey],
+    );
+    // What picks a move took to another library, or gave another id, are known by, by their keys now: what
+    // they were known by before, so what goes by it (their place among the errors, their details open,
+    // their row's focus) stays with them.
+    const [identities, setIdentities] = useState(NO_IDENTITIES);
+    const identityCount = useRef(0);
+    const identityOf = useCallback(
+        (choice: MediaChoice) => identities.get(choiceKey(choice)) ?? choiceKey(choice),
+        [identities],
+    );
+    // The order the app was last handed the picks in, at Choose, by what they're known by
+    // (`identityOf`), which the keys of the errors its backend answers go by.
     const [handedOrder, setHandedOrder] = useState<readonly string[] | null>(null);
     const panelRef = useRef<HTMLDivElement>(null);
     // The grid of the level shown, which focuses an asset wherever it is, rendered or not.
@@ -856,7 +911,10 @@ const MediaFrame = ({
 
     // Assets just deleted are gone at once, until the listing comes back without them. Forgotten then,
     // as a backend whose ids are paths may give the id to a file uploaded later.
-    useEffect(() => setDeletedIds(NO_IDS), [state?.entries]);
+    useEffect(
+        () => setLevelGone((previous) => (previous.ids.size > 0 ? { ...previous, ids: NO_IDS } : previous)),
+        [state?.entries],
+    );
 
     const sectionId = section?.id;
 
@@ -1143,14 +1201,16 @@ const MediaFrame = ({
     // anywhere else, as the open level lists it when it does, through the same adapter, or else as it
     // was picked. One the app gave has no known level, so it's only known to be gone from a library
     // whose root holds no groups, where it can only have been. One on its way elsewhere isn't listed
-    // only for that, so it stays as it was.
+    // only for that, so it stays as it was, and one a move has just taken elsewhere (`landed`) is what the
+    // move made of it, as the listing there is from before.
     const choicesOf = useCallback(
-        (items: readonly Pick[]): MediaChoice[] => {
+        (items: readonly Pick[], landed = NO_IDS): MediaChoice[] => {
             // Groups too, as one may be picked.
             const listedById = state?.status === "ready" ? new Map(leveled.map((entry) => [entry.id, entry])) : undefined;
             const flat = !inGroup && library.length === leveled.length;
 
-            return items.flatMap(({ sectionId: pickedIn, asset, values, trail: pickedAmong }) => {
+            return items.flatMap((pick) => {
+                const { sectionId: pickedIn, asset, values, trail: pickedAmong } = pick;
                 const from = sectionsById.get(pickedIn);
 
                 if (!from) {
@@ -1161,10 +1221,11 @@ const MediaFrame = ({
                 const listedNow = listedById && served === sectionAdapter ? listedById.get(asset.id) : undefined;
                 const atOpenLevel =
                     pickedIn === sectionId && (pickedAmong ? (pickedAmong.at(-1)?.id ?? from.rootId) === folderId : flat);
-                const now =
-                    listedById && atOpenLevel && !(served === sectionAdapter && movingIds.has(asset.id))
-                        ? listedNow
-                        : (listedNow ?? withState(asset, assetStates.get(served)?.get(asset.id)));
+                const now = landed.has(pickKey(pick))
+                    ? asset
+                    : listedById && atOpenLevel && !(served === sectionAdapter && movingIds.has(asset.id))
+                      ? listedNow
+                      : (listedNow ?? withState(asset, assetStates.get(served)?.get(asset.id)));
 
                 if (!now) {
                     return [];
@@ -1204,6 +1265,7 @@ const MediaFrame = ({
 
     useLayoutEffect(() => {
         choicesOfRef.current = choicesOf;
+        landedRef.current = NO_IDS;
     });
 
     // What's found to be gone, its library or its listing no longer having it, is taken out and told,
@@ -1216,24 +1278,24 @@ const MediaFrame = ({
 
     // Until the app has been handed any, as with errors for the picks it gave as `defaultValue`, the
     // order of the picks as the errors came.
-    const [errorsCame, setErrorsCame] = useState(() => ({ errors, order: choices.map(choiceKey) }));
+    const [errorsCame, setErrorsCame] = useState(() => ({ errors, order: choices.map(identityOf) }));
 
     if (errorsCame.errors !== errors) {
-        setErrorsCame({ errors, order: choices.map(choiceKey) });
+        setErrorsCame({ errors, order: choices.map(identityOf) });
     }
 
-    // Each pick's place in the order the errors' keys go by, by its key, so its errors stay with it
-    // as it's moved; one added since has none.
+    // Each pick's place in the order the errors' keys go by, by what it's known by, so its errors stay
+    // with it as it's put elsewhere in the order, or moved to another library; one added since has none.
     const errorsOrder = handedOrder ?? errorsCame.order;
     const errorPlaces = useMemo(() => new Map(errorsOrder.map((key, place) => [key, place])), [errorsOrder]);
 
     // Hands the picks to the app, keeping the order they went in, each with its values to itself.
     const handOver = useCallback(
         (handed: MediaChoice[]) => {
-            setHandedOrder(handed.map(choiceKey));
+            setHandedOrder(handed.map(identityOf));
             onChoose?.(handed.map(handedCopy));
         },
-        [onChoose],
+        [onChoose, identityOf],
     );
 
     // What a pick's form is drawn from and its functions read: its errors, found by its place in the
@@ -1241,7 +1303,7 @@ const MediaFrame = ({
     // and its place now.
     const pickState = useCallback(
         (choice: MediaChoice, index: number, all: readonly MediaChoice[]) => {
-            const place = errorPlaces.get(choiceKey(choice));
+            const place = errorPlaces.get(identityOf(choice));
 
             return {
                 asset: choice.asset,
@@ -1253,7 +1315,7 @@ const MediaFrame = ({
                 choices: all,
             };
         },
-        [errorPlaces, errors, adapterOf],
+        [errorPlaces, identityOf, errors, adapterOf],
     );
 
     // Why a pick's form isn't ready, by its `ready`; nothing once it is.
@@ -1460,9 +1522,14 @@ const MediaFrame = ({
     const viewedTrail = viewing?.among ?? trail;
     const viewedFolderId = viewedTrail.at(-1)?.id ?? section?.rootId ?? "";
     const viewedElsewhere = viewedFolderId !== folderId;
+    // On its way elsewhere, as a pick's "Show in library" may open it, or in a group that is, nothing is
+    // done to it until it's there.
+    const viewedMoving =
+        !!viewing && (movingIds.has(viewing.entry.id) || viewedTrail.some(({ id }) => movingIds.has(id)));
     const viewedChangeable =
         !!section &&
         !section.readOnly &&
+        !viewedMoving &&
         (viewedElsewhere ? allows("write", viewedTrail.at(-1)?.permissions) : writable);
 
     // The picks with the open library's share made `ids`: those of other libraries stay when several
@@ -2639,7 +2706,7 @@ const MediaFrame = ({
             const level = uploadLevels.get(item.id);
             const shows =
                 item.kind === "folder" ? !!item.entry : !!level?.placed || !!item.replaces || !!item.partOf;
-            const library = level && shows && sectionsById.get(level.sectionId);
+            const library = level && !level.lost && shows && sectionsById.get(level.sectionId);
 
             return !!library && adapterOf(library) === item.adapter;
         },
@@ -2699,8 +2766,9 @@ const MediaFrame = ({
                                   messages={choiceMessages(choiceErrorKey, state.errors, state.index, choice.asset)}
                               />
                               {form && (
-                                  <MediaFormBody
+                                  <PickFormBody
                                       form={form}
+                                      sectionId={choice.section.id}
                                       params={{
                                           ...state,
                                           setValues: (next) => setChoiceValues(choice, next),
@@ -2721,7 +2789,7 @@ const MediaFrame = ({
         () =>
             (asksPicks || choiceErrorKey) && errors !== NO_ERRORS
                 ? (choice: MediaChoice) => {
-                      const place = errorPlaces.get(choiceKey(choice));
+                      const place = errorPlaces.get(identityOf(choice));
 
                       if (place === undefined) {
                           return 0;
@@ -2736,7 +2804,7 @@ const MediaFrame = ({
                       );
                   }
                 : undefined,
-        [asksPicks, formOf, choiceErrorKey, errors, errorPlaces, pickState, choices],
+        [asksPicks, formOf, choiceErrorKey, errors, errorPlaces, identityOf, pickState, choices],
     );
 
     // A library's own previewers first, as its backend delivers what it holds, then the media
@@ -2831,10 +2899,11 @@ const MediaFrame = ({
             section &&
             sectionAdapter.process &&
             !section.readOnly &&
+            !viewedMoving &&
             allows("write", viewedElsewhere ? undefined : state?.permissions, viewedEntry.permissions)
                 ? (section.processForm?.(viewedEntry) ?? null)
                 : null,
-        [viewedEntry, viewedGroup, section, sectionAdapter, viewedElsewhere, state?.permissions],
+        [viewedEntry, viewedGroup, section, sectionAdapter, viewedMoving, viewedElsewhere, state?.permissions],
     );
 
     // Whether the asset or group shown can be deleted: where what's open can be, and it allows it.
@@ -3064,8 +3133,38 @@ const MediaFrame = ({
                 ),
             }));
             gone.filter(isGroup).forEach((group) => leaveGroup(group, sectionAdapter));
-            setDeletedIds((previous) => new Set([...previous, ...ids]));
+            dropFromLevel(ids);
             setGoneHits((previous) => new Set([...previous, ...ids]));
+
+            // What uploads and moves in the panels went into, or were about, has gone with it, so they're
+            // neither shown nor tried again.
+            const through = (trail: readonly FileEntry[]) => trail.some(({ id }) => ids.has(id));
+            const uploaded = new Map(
+                uploads.queue
+                    .getItems()
+                    .filter((upload) => upload.adapter === sectionAdapter)
+                    .map((upload) => [upload.id, upload]),
+            );
+
+            setUploadLevels(
+                (previous) =>
+                    new Map(
+                        [...previous].map(([id, level]): [number, UploadLevel] => {
+                            const upload = uploaded.get(id);
+                            const subject = upload && subjectOf(upload, level);
+                            const lost =
+                                !!upload &&
+                                (subject && ids.has(subject.id) ? true : through(level.placed?.among ?? level.trail));
+
+                            return [id, lost ? { ...level, lost } : level];
+                        }),
+                    ),
+            );
+            movePlaces.current.forEach((place, id) => {
+                if (sameAdapter(place.fromId) && (through(place.trail) || through(place.fromTrail))) {
+                    movePlaces.current.set(id, { ...place, lost: true });
+                }
+            });
             forgetStates(sectionAdapter, [...ids]);
             gone.forEach((entry) => propertiesCache.forgetDetails(entry, sectionAdapter));
             relistAll(sectionAdapter, folderIds);
@@ -3078,7 +3177,19 @@ const MediaFrame = ({
                 announce(text.deleteDone(gone.length, isolate(gone[0].name)));
             }
         },
-        [sectionsById, adapterOf, leaveGroup, forgetStates, propertiesCache, sectionAdapter, relistAll, announce, text],
+        [
+            sectionsById,
+            adapterOf,
+            leaveGroup,
+            dropFromLevel,
+            forgetStates,
+            propertiesCache,
+            sectionAdapter,
+            relistAll,
+            uploads.queue,
+            announce,
+            text,
+        ],
     );
 
     // The asset or group shown deleted: back to the library, the next one taking the focus.
@@ -3144,25 +3255,26 @@ const MediaFrame = ({
         [movingIds, holderWritable],
     );
 
-    // Sends moves off into the level with these groups open, a folder's entries a move, as the adapter
-    // takes entries sharing one, those already there left; they're gone from where they were at once, as
-    // what's on its way is. Browsing, they leave what's selected too, as they leave the level.
-    const queueMoves = (parts: readonly Omit<FolderPart, "among">[], to: readonly FileEntry[]) => {
-        if (!section) {
-            return;
-        }
-
-        const target = { id: to.at(-1)?.id ?? section.rootId, name: to.at(-1)?.name ?? section.label };
+    // Sends moves off into the level of a library (`into`) with these groups open, the one they're in or
+    // another taking them, which what offers it has asked (`takesFrom`), so one adapter serves both. A
+    // folder's entries are a move, as the adapter takes entries sharing one, those already there left;
+    // they're gone from where they were at once, as what's on its way is. Browsing, they leave what's
+    // selected too, as they leave the level.
+    const queueMoves = (parts: readonly MovePart[], into: MediaSection, to: readonly FileEntry[]) => {
+        const group = to.at(-1);
+        const targetId = group?.id ?? into.rootId;
+        const served = adapterOf(into);
         const sent = new Set<string>();
 
-        parts.forEach(({ source, entries }) => {
-            if (source.id === target.id || entries.length === 0) {
+        parts.forEach(({ from, among, source, entries }) => {
+            if (source.id === targetId || entries.length === 0) {
                 return;
             }
 
-            const id = transfers.queue.add("move", sectionAdapter, sectionAdapter, entries, source, target, "keepBoth");
+            const target = { id: targetId, name: movePlaceName(group, into, from) };
+            const id = transfers.queue.add("move", served, served, entries, source, target, "keepBoth");
 
-            movePlaces.current.set(id, { sectionId: section.id, trail: to });
+            movePlaces.current.set(id, { fromId: from.id, fromTrail: among, sectionId: into.id, trail: to });
             entries.forEach((entry) => sent.add(entry.id));
         });
 
@@ -3190,7 +3302,15 @@ const MediaFrame = ({
             }
 
             queueMoves(
-                [{ source: { id: viewedFolderId, name: viewedParent?.name ?? section.label }, entries: [viewed.entry] }],
+                [
+                    {
+                        from: section,
+                        among: viewedTrail,
+                        source: { id: viewedFolderId, name: viewedParent?.name ?? section.label },
+                        entries: [viewed.entry],
+                    },
+                ],
+                section,
                 to,
             );
             deletedAtRef.current = viewed.index;
@@ -3199,7 +3319,11 @@ const MediaFrame = ({
             const entries = shownMove.entries.filter((entry) => !movingIds.has(entry.id));
             const first = shownEntries.findIndex(({ id }) => entries.some((entry) => entry.id === id));
 
-            queueMoves(partsOf(entries), to);
+            queueMoves(
+                partsOf(entries).map((part) => ({ ...part, from: section })),
+                section,
+                to,
+            );
 
             if (first !== -1) {
                 deletedAtRef.current = first;
@@ -3278,13 +3402,21 @@ const MediaFrame = ({
                 const first = shownEntries.findIndex(({ id }) => ids.has(id));
                 const focused = !!panelRef.current?.contains(document.activeElement);
                 const sent = queueMoves(
-                    dragged.parts.map((part) => ({ source: sourceOf(part), entries: part.entries })),
+                    dragged.parts.flatMap((part) => {
+                        const from = sectionsById.get(part.section.id);
+
+                        // The frame's own drag, whose ways are the groups as listed (`dragSource`).
+                        const among = part.trail.filter((ref): ref is FileEntry => "kind" in ref);
+
+                        return from ? [{ from, among, source: sourceOf(part), entries: part.entries }] : [];
+                    }),
+                    section,
                     into,
                 );
 
                 // The one dragged had the focus, and is gone from here with the rest, so the one now in
                 // the first one's place takes it.
-                if (sent && sent.size > 0 && first !== -1 && focused) {
+                if (sent.size > 0 && first !== -1 && focused) {
                     deletedAtRef.current = first;
                 }
             },
@@ -3499,25 +3631,200 @@ const MediaFrame = ({
         setMoveStep(null);
     };
 
+    // Whether a move under way through an adapter is taking any of these entries.
+    const onTheWay = (served: FileAdapter, ids: ReadonlySet<string>) =>
+        transfers.items.some(
+            (item) => isMoving(item) && item.adapter === served && item.entries.some(({ id }) => ids.has(id)),
+        );
+
+    // An upload that failed or was cancelled can be tried again while what it goes to is known, and not on
+    // its way elsewhere, when its id may be about to change, and its library, which a move may have made
+    // another one, is there, served as it was, and takes it.
+    const canRetryUpload = (item: UploadItem) => {
+        const level = uploadLevels.get(item.id);
+
+        if (!level) {
+            return true;
+        }
+
+        const library = sectionsById.get(level.sectionId);
+        const target = item.kind === "folder" ? item.entry : (item.replaces ?? item.partOf?.entry);
+        // What a part takes is its property's to say, and a folder's files are left out one by one.
+        const whole = item.kind === "folder" || !!item.partOf;
+
+        return (
+            !level.lost &&
+            !!library &&
+            adapterOf(library) === item.adapter &&
+            (whole ? takesUploads(library) : takesFile(library, item.file)) &&
+            !onTheWay(item.adapter, new Set([...level.trail.map(({ id }) => id), ...(target ? [target.id] : [])]))
+        );
+    };
+
+    // Uploads follow what a move took elsewhere (`to`), or what was saved under another id where it is
+    // (`null`), by the ids they had, each with what it is now when that's known: where each is
+    // (`uploadLevels`), by the asset whose file it replaced, or went into a part of, the one the backend
+    // had already or put elsewhere, or the group made of a folder, or else by the level it went into,
+    // should that be one of them or in one; what's still to be sent or tried again; and in another library,
+    // the rules it goes by.
+    const followUploads = (
+        served: FileAdapter,
+        nowOf: ReadonlyMap<string, FileEntry | undefined>,
+        to: (MovePlace & { folder: FolderRef }) | null,
+    ) => {
+        const levelAfter = (upload: UploadItem, level: UploadLevel): UploadLevel => {
+            const { placed } = level;
+            const subject = subjectOf(upload, level);
+            const before = placed?.among ?? level.trail;
+            const now = subject && nowOf.get(subject.id);
+            const itself = !!subject && nowOf.has(subject.id);
+            // In a group with another id, what's in it may have others too, so only the group is known, in
+            // which the queue finds the one made of a folder again by its name.
+            const way = itself
+                ? now && (to?.trail ?? before)
+                : trailAfter(before, nowOf, to?.trail, !!subject && upload.kind !== "folder");
+
+            if (level.lost || (way === undefined && !itself)) {
+                return level;
+            }
+
+            if (!way) {
+                return { ...level, lost: true };
+            }
+
+            const listedIn = to?.sectionId ?? level.sectionId;
+
+            return placed
+                ? { ...level, sectionId: listedIn, placed: { ...placed, entry: now ?? placed.entry, among: way } }
+                : {
+                      ...level,
+                      sectionId: listedIn,
+                      trail: way,
+                      folderId: way.at(-1)?.id ?? sectionsById.get(listedIn)?.rootId ?? level.folderId,
+                  };
+        };
+        const sentOut = new Map(
+            uploads.queue
+                .getItems()
+                .filter((upload) => upload.adapter === served)
+                .map((upload) => [upload.id, upload]),
+        );
+
+        sentOut.forEach((upload, id) => {
+            const level = uploadLevels.get(id);
+            const library = level && sectionsById.get(levelAfter(upload, level).sectionId);
+
+            // What a part takes is its property's to say, in any library.
+            if (library && library.id !== level.sectionId && !(upload.kind === "file" && upload.partOf)) {
+                const patterns = uploadPatterns(library);
+
+                uploads.queue.changeRules(id, {
+                    accepts: (file) => takesFile(library, file),
+                    refusal: patterns
+                        ? text.uploadTypesOnly(isolate(library.label), describeAccepted(patterns))
+                        : undefined,
+                    makeFolder: groupMaker(library, served, text.mediaGroupRefusedIn),
+                });
+            }
+        });
+        setUploadLevels(
+            (previous) =>
+                new Map(
+                    [...previous].map(([id, level]): [number, UploadLevel] => {
+                        const upload = sentOut.get(id);
+
+                        return [id, upload ? levelAfter(upload, level) : level];
+                    }),
+                ),
+        );
+        uploads.queue.follow(served, nowOf, to ? { folder: to.folder, entry: to.trail.at(-1) } : undefined);
+    };
+
+    // So do the other moves in the panel, where they go and where they're from, to be tried again there.
+    // One from a group with another id isn't, as the ids of what it takes may be others too.
+    const followMoves = (
+        served: FileAdapter,
+        nowOf: ReadonlyMap<string, FileEntry | undefined>,
+        to: MovePlace | null,
+    ) =>
+        movePlaces.current.forEach((place, id) => {
+            const from = sectionsById.get(place.fromId);
+
+            if (place.lost || !from || adapterOf(from) !== served) {
+                return;
+            }
+
+            const goes = trailAfter(place.trail, nowOf, to?.trail);
+            const leaves = trailAfter(place.fromTrail, nowOf, to?.trail, true);
+
+            movePlaces.current.set(id, {
+                sectionId: (goes && to?.sectionId) ?? place.sectionId,
+                trail: goes ?? place.trail,
+                fromId: (leaves && to?.sectionId) ?? place.fromId,
+                fromTrail: leaves ?? place.fromTrail,
+                lost: goes === null || leaves === null,
+            });
+        });
+
+    // A failed move can be asked for again while both its libraries are there, served and rooted as they
+    // were, the one it goes to still taking what the other holds, the groups it goes to and is from are
+    // known, and none of it, nor those, is on its way already.
+    const canRetryMove = (item: TransferItem) => {
+        const place = movePlaces.current.get(item.id);
+        const from = place && sectionsById.get(place.fromId);
+        const into = place && sectionsById.get(place.sectionId);
+
+        if (!place || place.lost || !from || !into) {
+            return false;
+        }
+
+        const ids = new Set([...item.entries, ...place.trail, ...place.fromTrail].map(({ id }) => id));
+
+        return (
+            adapterOf(into) === item.adapter &&
+            (place.trail.length > 0 || into.rootId === item.target.id) &&
+            (place.fromTrail.length > 0 || from.rootId === item.source.id) &&
+            takesFrom(into, from, item.entries, adapter) &&
+            !onTheWay(item.adapter, ids)
+        );
+    };
+
+    // Asked for again, into the same level, wherever that is now, for what of it didn't go, as the panel
+    // names it: what went before it failed is there already, and what its folder doesn't list any more,
+    // when it's listed, was moved or deleted since.
     const retryMove = (item: TransferItem) => {
         const place = movePlaces.current.get(item.id);
+        const from = place && sectionsById.get(place.fromId);
+        const into = place && sectionsById.get(place.sectionId);
+
+        if (!place || !from || !into || !canRetryMove(item)) {
+            return;
+        }
+
+        const group = place.trail.at(-1);
+        const went = new Set(item.went.map(({ entry }) => entry.id));
+        const listing = store.get(folderKey(place.fromId, item.source.id));
+        const listedIds = listing?.entries && !listing.partial && new Set(listing.entries.map(({ id }) => id));
+        const left = item.entries.filter(({ id }) => !went.has(id) && (!listedIds || listedIds.has(id)));
 
         transfers.queue.forget(item.id);
         movePlaces.current.delete(item.id);
+
+        if (left.length === 0) {
+            return;
+        }
 
         const id = transfers.queue.add(
             "move",
             item.adapter,
             item.targetAdapter,
-            item.entries,
+            left,
             item.source,
-            item.target,
+            { id: group?.id ?? into.rootId, name: movePlaceName(group, into, from) },
             item.conflict,
         );
 
-        if (place) {
-            movePlaces.current.set(id, place);
-        }
+        movePlaces.current.set(id, place);
     };
 
     const clearMoves = () => {
@@ -3533,8 +3840,9 @@ const MediaFrame = ({
     // or was called off, is gone from where it was, and what's selected of it follows it there, with the
     // entry as it now is: without one its id may be dead, so it's dropped, as are the picks inside a group
     // whose id changed, those inside one keeping its own staying, with the way to them through where it
-    // went. The way there is only known in the library it was moved in, so another library's picks just
-    // don't know their level.
+    // went. A pick of the library it left is one of the library it went to from then on, whose form then
+    // judges what's filled in, or gives its defaults while nothing was. The way there is only known in
+    // that library, so a third one's picks, which lists the same asset, just don't know their level.
     useLayoutEffect(() => {
         moveEnded.current = (item, outcome, _items, made) => {
             const place = movePlaces.current.get(item.id);
@@ -3574,48 +3882,128 @@ const MediaFrame = ({
             const nowOf = new Map(went.map(({ entry, now }) => [entry.id, now]));
             // The groups among them, each keeping its own id or not, and where what's picked inside it now is.
             const groupsWent = went.filter(({ entry }) => isGroup(entry));
-            const trailIn = (sectionIdOf: string) => (place?.sectionId === sectionIdOf ? place.trail : undefined);
+            const levelFor = (listedIn: string): { sectionId: string; trail: readonly FileEntry[] | undefined } =>
+                place && (listedIn === place.fromId || listedIn === place.sectionId)
+                    ? { sectionId: place.sectionId, trail: place.trail }
+                    : { sectionId: listedIn, trail: undefined };
+            // A pick as the move leaves it: the same one when it wasn't moved, none when its id may be dead.
+            const followed = (pick: Pick): Pick | null => {
+                const from = sectionsById.get(pick.sectionId);
 
+                if (!from || adapterOf(from) !== item.adapter) {
+                    return pick;
+                }
+
+                if (nowOf.has(pick.asset.id)) {
+                    const now = nowOf.get(pick.asset.id);
+
+                    return now ? { ...pick, ...levelFor(pick.sectionId), asset: now } : null;
+                }
+
+                for (const { entry, now } of groupsWent) {
+                    const at = pick.trail?.findIndex(({ id }) => id === entry.id) ?? -1;
+
+                    if (at !== -1 && pick.trail) {
+                        const { sectionId: into, trail: to } = levelFor(pick.sectionId);
+
+                        return now && now.id === entry.id
+                            ? { ...pick, sectionId: into, trail: to && [...to, now, ...pick.trail.slice(at + 1)] }
+                            : null;
+                    }
+                }
+
+                return pick;
+            };
+            if (place) {
+                followUploads(item.adapter, nowOf, { ...place, folder: item.target });
+                followMoves(item.adapter, nowOf, place);
+            }
+
+            const moved = picks.items.flatMap((pick) => {
+                const next = followed(pick);
+
+                return next && next !== pick
+                    ? [{ before: pickKey(pick), after: pickKey(next), itself: nowOf.has(pick.asset.id) }]
+                    : [];
+            });
+            const renamed = moved.filter(({ before, after }) => before !== after);
+
+            // One picked, or in a group, of which the adapter didn't say what it is now.
+            const untold = new Set(went.flatMap(({ entry, now }) => (now ? [] : entry.id)));
+
+            if (
+                picks.items.some(
+                    (pick) =>
+                        followed(pick) === null &&
+                        (untold.has(pick.asset.id) || !!pick.trail?.some(({ id }) => untold.has(id))),
+                )
+            ) {
+                warnOfUnknownMove("MediaManager");
+            }
+
+            // Each goes on being known by what it was, and one picked later under the key it had, as a file
+            // uploaded under its name may have its id, by something of its own.
+            if (renamed.length > 0) {
+                const count = (identityCount.current += 1);
+
+                setIdentities(
+                    (previous) =>
+                        new Map<string, string>([
+                            ...previous,
+                            ...renamed.map(({ before }) => [before, `${before}\u0000${count}`] as const),
+                            ...renamed.map(({ before, after }) => [after, previous.get(before) ?? before] as const),
+                        ]),
+                );
+            }
+
+            // The app is told of those moved themselves as the move made them, as a level they went into
+            // that's open hasn't been listed since; those inside a group are as they were.
+            landedRef.current = new Set([
+                ...landedRef.current,
+                ...moved.flatMap(({ after, itself }) => (itself ? after : [])),
+            ]);
             setPicks((previous) => ({
                 ...previous,
-                items: previous.items.flatMap((pick) => {
-                    const from = sectionsById.get(pick.sectionId);
-
-                    if (!from || adapterOf(from) !== item.adapter) {
-                        return [pick];
-                    }
-
-                    if (nowOf.has(pick.asset.id)) {
-                        const now = nowOf.get(pick.asset.id);
-
-                        return now ? [{ ...pick, asset: now, trail: trailIn(pick.sectionId) }] : [];
-                    }
-
-                    for (const { entry, now } of groupsWent) {
-                        const at = pick.trail?.findIndex(({ id }) => id === entry.id) ?? -1;
-
-                        if (at !== -1 && pick.trail) {
-                            const to = trailIn(pick.sectionId);
-
-                            return now && now.id === entry.id
-                                ? [{ ...pick, trail: to && [...to, now, ...pick.trail.slice(at + 1)] }]
-                                : [];
-                        }
-                    }
-
-                    return [pick];
-                }),
+                items: previous.items.flatMap((pick) => followed(pick) ?? []),
             }));
+
+            // What's shown in the library's place, opened while it was on its way, is shown where it went,
+            // or gone into another library, or somewhere not known, it's back to the library left, as the
+            // user stays there.
+            if (viewing) {
+                const shown: Pick = {
+                    sectionId: viewing.sectionId,
+                    asset: viewing.entry,
+                    values: NO_VALUES,
+                    trail: viewing.among ?? (viewing.sectionId === sectionId ? trail : undefined),
+                };
+                const next = followed(shown);
+
+                if (next?.trail && next !== shown && next.sectionId === viewing.sectionId) {
+                    setViewing({ sectionId: next.sectionId, entry: next.asset, among: next.trail });
+                } else if (next !== shown) {
+                    if (panelRef.current?.querySelector("section")?.contains(document.activeElement)) {
+                        deletedAtRef.current = Math.max(viewed?.index ?? 0, 0);
+                    }
+
+                    setViewing(null);
+                    setProcessStep(null);
+                    setMoveStep(null);
+                    setEditStep(null);
+                }
+            }
 
             groupsWent.forEach(({ entry }) => leaveGroup(entry, item.adapter));
             setGoneHits((previous) => new Set([...previous, ...nowOf.keys()]));
 
             // Gone from here at once, as what's on its way was, until the listing comes back without it.
             if (item.source.id === folderId && item.adapter === sectionAdapter) {
-                setDeletedIds((previous) => new Set([...previous, ...nowOf.keys()]));
+                dropFromLevel(nowOf.keys());
             }
 
-            forgetStates(item.adapter, [...nowOf.keys()]);
+            // Nor does what was said of an asset before under the id it has now, as a backend whose ids are
+            // paths gives one back to what's moved back.
+            forgetStates(item.adapter, [...nowOf.keys(), ...went.flatMap(({ now }) => now?.id ?? [])]);
             went.forEach(({ entry }) => propertiesCache.forgetDetails(entry, item.adapter));
 
             const [{ entry, now }] = went;
@@ -3673,6 +4061,13 @@ const MediaFrame = ({
                     ]),
                 ),
             );
+        }
+
+        if (now) {
+            const saved = new Map([[group.id, now]]);
+
+            followUploads(sectionAdapter, saved, null);
+            followMoves(sectionAdapter, saved, null);
         }
 
         propertiesCache.forgetDetails(group, sectionAdapter);
@@ -4275,6 +4670,7 @@ const MediaFrame = ({
                                 partUploads={viewedPartUploads}
                                 onCancelUpload={uploads.queue.cancel}
                                 onRetryUpload={uploads.queue.retry}
+                                canRetryUpload={canRetryUpload}
                                 covered={!!shownProcess || !!shownMove || !!shownEdit || !!shownStep}
                                 deletable={viewedDeletable}
                                 onDeleted={() => assetDeleted(viewed.entry, viewed.index)}
@@ -4433,6 +4829,7 @@ const MediaFrame = ({
                                 items={uploads.items}
                                 onCancel={uploads.queue.cancel}
                                 onRetry={uploads.queue.retry}
+                                canRetry={canRetryUpload}
                                 onShow={showUpload}
                                 canShow={canShowUpload}
                                 placeOf={uploadPlaceText}
@@ -4447,6 +4844,7 @@ const MediaFrame = ({
                                 items={shownMoves}
                                 onCancel={transfers.queue.cancel}
                                 onRetry={retryMove}
+                                canRetry={canRetryMove}
                                 onCancelAll={transfers.queue.cancelAll}
                                 onClear={clearMoves}
                             />
@@ -4503,6 +4901,7 @@ const MediaFrame = ({
                     >
                         <ChoicesPane
                             choices={choices}
+                            keyOf={identityOf}
                             adapter={adapter}
                             multiple={multiple}
                             renderDetails={renderDetails}

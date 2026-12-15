@@ -55,6 +55,8 @@ export interface PartUploads {
     items: ReadonlyMap<string, readonly FileUploadItem[]>;
     cancel: (id: number) => void;
     retry: (id: number) => void;
+    /** Whether one that failed can be tried again now, as not while its asset is being moved. */
+    canRetry: (item: FileUploadItem) => boolean;
 }
 
 /** A field of the backend's own the user can change in the properties: text, or a list of tags. */
