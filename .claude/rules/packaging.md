@@ -72,10 +72,10 @@ What an app gets is the packed package, so that's what's tried, in a scratch app
 
 1. `bun run build:lib`, then `bun pm pack --destination <folder>`, which packs what `files` names, as publishing would.
 2. In a scratch app, `bun add <folder>/filecove-0.0.0.tgz react react-dom`, and check that the package has no `node_modules` of its own (one React).
-3. Type-check an app importing `FileManager`, a type and both stylesheets with `strict`, `skipLibCheck: false` and `noUncheckedSideEffectImports`, and build it with Vite.
+3. Type-check an app importing `FileManager`, a type and both stylesheets with `strict`, `skipLibCheck: false` and `noUncheckedSideEffectImports`, with `types` naming `vite/client`, which declares the stylesheets as a Vite app has it, and build it with Vite.
 4. Render `FileManager`, `MediaManager` and `MediaPicker` with `renderToString` under Bun, in development and production, for server rendering.
 
-Done 2026-11-12, all passing, and again for 0.1.0 the same day with slots, `slotProps`, `headerActions` and the icon styles in the app, and for 0.2.0 on 2026-11-28, type-checked with `moduleResolution` `nodenext` and `bundler` alike, and the development warnings tried in headless Chrome (`google-chrome --headless=new --enable-logging=stderr`, reading `CONSOLE` lines, against `vite preview` of the scratch app built with `NODE_ENV=development`, as `vite build` otherwise builds for production whatever `--mode` says). An app linking the repo instead (`bun link`, a `file:` path) resolves `react` from the repo's own `node_modules`, two copies of React in the page; the packed file doesn't, which is why it's the way to try it, and what the user is told to install.
+Done 2026-11-12, all passing, and again for 0.1.0 the same day with slots, `slotProps`, `headerActions` and the icon styles in the app, and for 0.2.0 on 2026-11-28, type-checked with `moduleResolution` `nodenext` and `bundler` alike, and the development warnings tried in headless Chrome (`google-chrome --headless=new --enable-logging=stderr`, reading `CONSOLE` lines, against `vite preview` of the scratch app built with `NODE_ENV=development`, as `vite build` otherwise builds for production whatever `--mode` says), and for 0.3.0 on 2026-12-15, the four steps passing, TypeScript 7 among them. An app linking the repo instead (`bun link`, a `file:` path) resolves `react` from the repo's own `node_modules`, two copies of React in the page; the packed file doesn't, which is why it's the way to try it, and what the user is told to install.
 
 ## Not yet
 
