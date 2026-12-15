@@ -880,7 +880,10 @@ export interface MediaManagerLocaleText
             | "typeText"
             | "typeArchive"
         > {
-    /** The sidebar's list of libraries (sections), for screen readers. */
+    /**
+     * The list of libraries (sections): its title in the drawer and its name for screen readers, and in
+     * the move step the level above the library, listing those that take what's being moved.
+     */
     mediaLibraries: string;
     /** The header's button opening the drawer of libraries, where there's no room to dock them. */
     mediaChooseLibrary: string;
@@ -951,6 +954,8 @@ export interface MediaManagerLocaleText
     mediaMoveHere: string;
     /** In the move step, with nothing in the level to go on into. */
     mediaMoveNoGroups: string;
+    /** Why Move here is held back at the move step's list of libraries: none of them is open yet. */
+    mediaMoveChooseLibrary: string;
     /** Why Move here is held back: it's in this level already. */
     mediaMoveAlreadyHere: string;
     /**
@@ -960,6 +965,8 @@ export interface MediaManagerLocaleText
     mediaDeleteWarning: (count: number, hasGroups: boolean) => string;
     /** Why Move here is held back for several: every one of them is in this level already. */
     mediaMoveAllHere: string;
+    /** On the notice saying what a finished move did (`moveDone`), the button going to where it went. */
+    mediaShowMoved: string;
     /** The selection bar's button choosing where what's selected goes, opening the move step. */
     mediaMoveTo: string;
     /**

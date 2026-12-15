@@ -313,6 +313,40 @@ const STOCK_FORM: MediaPickForm = {
 
 export const stockPickForm = () => STOCK_FORM;
 
+const productGroups: PropertyDefinitionGroup[] = [
+    altGroup,
+    {
+        id: "product",
+        title: "Product",
+        properties: [
+            {
+                field: "view",
+                label: "View",
+                type: "string",
+                options: [
+                    { value: "front", label: "Front" },
+                    { value: "side", label: "Side" },
+                    { value: "detail", label: "Detail" },
+                ],
+            },
+        ],
+    },
+];
+
+/**
+ * The Product images library's own form, so a pick moved there from Images is asked something else: the
+ * alt text written for it there stays, as both keep it under the same keys, and is wanted here before
+ * it's chosen; one nothing was filled in for starts from this form's defaults.
+ */
+const PRODUCT_FORM: MediaPickForm = {
+    defaults: { view: "front" },
+    render: (form) => <MediaFields {...form} groups={productGroups} />,
+    ready: ({ values }) => !!values["alt.en"] || "Write the product's English alt text.",
+    errorKeys: (form) => keysOf(productGroups, form),
+};
+
+export const productPickForm = () => PRODUCT_FORM;
+
 /** What the carousel asks of each pick, by its kind, for the libraries without a form of their own. */
 export const pickForm = (asset: FileEntry, section: MediaSection) =>
     // A group has none of what's asked of an asset, so nothing is asked of it here.

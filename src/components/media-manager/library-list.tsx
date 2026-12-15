@@ -1,5 +1,6 @@
 import type { Ref } from "react";
 
+import { useDropTarget } from "../../hooks/use-drop-target";
 import { useLocale } from "../../hooks/use-locale";
 import { KIND_ICONS } from "../../utils/media";
 import TooltipIconButton from "../buttons/tooltip-icon-button";
@@ -10,9 +11,42 @@ import Text from "../ui/text";
 import { fmClasses } from "../../styles/classes";
 import { cx } from "../../utils/cx";
 import { chain } from "../../utils/slots";
+import marks from "../../styles/entry.module.css";
 import styles from "./library-list.module.css";
 
-import type { MediaSectionGroup, SlotAttributes } from "../../types";
+import type { DropTarget, MediaSection, MediaSectionGroup, SlotAttributes } from "../../types";
+
+interface LibraryRowProps {
+    section: MediaSection;
+    current: boolean;
+    onOpen: (sectionId: string) => void;
+    dropTargetOf: (section: MediaSection) => DropTarget;
+    onDragHold: (section: MediaSection) => void;
+}
+
+/**
+ * A library in the list: a button opening it, which takes what's dragged into the library's root where
+ * it may go there, marked then, and opens the library once a drag has rested on it.
+ */
+const LibraryRow = ({ section, current, onOpen, dropTargetOf, onDragHold }: LibraryRowProps) => {
+    const target = dropTargetOf(section);
+    const drop = useDropTarget({ targetsAt: () => [target], onHold: () => onDragHold(section) });
+
+    return (
+        <ButtonBase
+            className={cx(styles.row, marks.drag, fmClasses.mediaLibrary)}
+            aria-current={current ? "page" : undefined}
+            data-drop-target={drop.dropKey === target.key}
+            onClick={() => onOpen(section.id)}
+            {...drop.handlers}
+        >
+            <IconSlot icon={section.icon ?? KIND_ICONS[section.kind]} />
+            <Text variant="body2" noWrap className={styles.label}>
+                {section.label}
+            </Text>
+        </ButtonBase>
+    );
+};
 
 interface LibraryListProps {
     ref: Ref<HTMLElement>;
@@ -24,6 +58,10 @@ interface LibraryListProps {
     onOpen: (sectionId: string) => void;
     /** Closes the drawer. */
     onClose: () => void;
+    /** A library as somewhere what's dragged can go: its root. */
+    dropTargetOf: (section: MediaSection) => DropTarget;
+    /** A drag, of what's in a library or of files from outside, has rested on a library. */
+    onDragHold: (section: MediaSection) => void;
     /** The app's attributes for the list (`slotProps.libraries`). */
     attributes?: SlotAttributes;
     /** Out of reach, while the filters' dialog is over the frame. */
@@ -34,7 +72,18 @@ interface LibraryListProps {
  * The libraries, the sections in their groups, as a list of places the library shows one of:
  * docked beside it where there's room, or a drawer over it.
  */
-const LibraryList = ({ ref, groups, openId, open, onOpen, onClose, attributes, inert }: LibraryListProps) => {
+const LibraryList = ({
+    ref,
+    groups,
+    openId,
+    open,
+    onOpen,
+    onClose,
+    dropTargetOf,
+    onDragHold,
+    attributes,
+    inert,
+}: LibraryListProps) => {
     const { text } = useLocale();
 
     return (
@@ -70,17 +119,14 @@ const LibraryList = ({ ref, groups, openId, open, onOpen, onClose, attributes, i
                             </Text>
                         )}
                         {group.sections.map((section) => (
-                            <ButtonBase
+                            <LibraryRow
                                 key={section.id}
-                                className={cx(styles.row, fmClasses.mediaLibrary)}
-                                aria-current={section.id === openId ? "page" : undefined}
-                                onClick={() => onOpen(section.id)}
-                            >
-                                <IconSlot icon={section.icon ?? KIND_ICONS[section.kind]} />
-                                <Text variant="body2" noWrap className={styles.label}>
-                                    {section.label}
-                                </Text>
-                            </ButtonBase>
+                                section={section}
+                                current={section.id === openId}
+                                onOpen={onOpen}
+                                dropTargetOf={dropTargetOf}
+                                onDragHold={onDragHold}
+                            />
                         ))}
                     </section>
                 ),

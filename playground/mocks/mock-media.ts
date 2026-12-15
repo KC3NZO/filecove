@@ -15,10 +15,10 @@ import type {
 } from "../../src";
 import type { MockNode } from "./mock-adapter";
 
-// The media manager's libraries for the dev host (`?media`): one root a kind, as a site's media
-// library would keep them apart, on two backends: this site's, which delivers videos by HLS, and a
-// stock library's, read-only. Each hands over its assets' values as plain data; what each asset
-// shows of them, and how it plays, are the playground's, as an app's would be.
+// The media manager's libraries for the dev host (`?media`): a root each, of one kind, as a site's media
+// library would keep them apart, pictures in two, on two backends: this site's, which delivers videos by
+// HLS, and a stock library's, read-only. Each hands over its assets' values as plain data; what each
+// asset shows of them, and how it plays, are the playground's, as an app's would be.
 
 const PLACES = ["beach", "forest", "harbour", "mountains", "city", "desert", "lake", "meadow", "canyon", "glacier"];
 const MOMENTS = ["sunrise", "noon", "sunset", "night"];
@@ -129,6 +129,16 @@ const imageGroups: MockNode[] = [
     ]),
 ];
 
+// Pictures of what the site's shop sells, a library of their own beside Images, on the same backend, so
+// one uploaded into the wrong one of the two can be moved into the other. It has no groups.
+const products: MockNode[] = [
+    file("contactor-front.jpg", 1_900_000, "2026-10-08T10:00", "image/jpeg"),
+    file("contactor-side.jpg", 1_700_000, "2026-10-08T10:04", "image/jpeg"),
+    file("contactor-terminals.jpg", 2_200_000, "2026-10-08T10:09", "image/jpeg"),
+    file("relay-front.png", 1_300_000, "2026-09-15T14:20", "image/png"),
+    file("breaker-front.webp", 640_000, "2026-08-27T09:30", "image/webp"),
+];
+
 /**
  * What this backend says of its groups, by id: what each is, what's written about it, and what it
  * points at, by id as a database relates them: its cover, a picture in Images, and a series' teaser,
@@ -204,12 +214,16 @@ const stock: MockNode[] = Array.from({ length: 18 }, (_, index) =>
 
 const siteRoots: Record<string, MockNode[]> = {
     "/images": [...imageGroups, ...images],
+    "/products": products,
     "/videos": [...videoGroups, ...videos],
     "/audio": [...audioGroups, ...audio],
     "/documents": documents,
     // A library whose root refuses to be listed, to see the error.
     "/old": [{ ...folder("archive", "2020-01-01T00:00", []), fails: true }],
 };
+
+/** The root of the library an id of this site's is in, as ids are paths here. */
+const libraryOf = (id: string) => Object.keys(siteRoots).find((root) => id === root || id.startsWith(`${root}/`));
 
 const siteAdapter = createMockAdapter(siteRoots, { latency: [300, 900] });
 
@@ -407,11 +421,12 @@ const mediaOf = (entry: FileEntry): FileEntry["media"] => {
 
 /**
  * What each file uploaded here was uploaded with, by its id, and when; or what it was last asked to
- * be made into since (`again`), which it stays usable through, HLS for the first time included.
+ * be made into since (`again`), which it stays usable through, HLS for the first time included; or
+ * when it was moved into another library (`moved`), where its sizes are made again.
  */
 const uploads = new Map<
     string,
-    { values: Readonly<Record<string, unknown>>; at: number; again?: boolean; firstStream?: boolean }
+    { values: Readonly<Record<string, unknown>>; at: number; again?: boolean; firstStream?: boolean; moved?: boolean }
 >();
 
 // A video that was never streamed, to make HLS of it from its view with nothing uploaded first.
@@ -641,6 +656,10 @@ const renditionJobs = (entry: FileEntry): RenditionJob[] => {
 const PICTURE_WORK = 4_000;
 const CHECK_WORK = 5_000;
 
+// How long the sizes of a picture moved into another library take to be made again there, in ms: long
+// enough to go there and see it.
+const MOVED_WORK = 12_000;
+
 /**
  * What this backend is still doing to an asset, as a whole, for its tile, while it isn't usable
  * yet: a video's renditions, how far along all of them are and the one being made; a picture
@@ -649,7 +668,8 @@ const CHECK_WORK = 5_000;
  * done, or for what was never processed. A video whose rendition failed with the others done is
  * usable, as the rest play. What's asked of an asset since (`process`) leaves it usable meanwhile, as
  * what it has still works, and a piece of audio being transcribed; one that failed its check
- * passes it, asked again.
+ * passes it, asked again. A picture moved into another library isn't usable there until its sizes are
+ * made again, as that library's are its own.
  */
 const processingOf = (entry: FileEntry): AssetProcessing | undefined => {
     const upload = uploads.get(entry.id);
@@ -712,6 +732,12 @@ const processingOf = (entry: FileEntry): AssetProcessing | undefined => {
             label: under ? `Making the ${under.name} rendition` : "Waiting for the transcoder",
             ...usable,
         };
+    }
+
+    if (upload?.moved && isImage(entry)) {
+        return since < MOVED_WORK
+            ? { status: "processing", progress: since / MOVED_WORK, label: "Making its sizes again" }
+            : undefined;
     }
 
     if (upload && isImage(entry) && since < PICTURE_WORK) {
@@ -1374,7 +1400,10 @@ const usedBy = (entry: FileEntry) => {
     return undefined;
 };
 
-/** What this site's backend has stored, by the SHA-256 of its bytes, for `?dedupe`: the asset's id. */
+/**
+ * What this site's backend has stored, by its library and the SHA-256 of its bytes, for `?dedupe`: the
+ * asset's id. Each library keeps its own, as an asset of another can't be shown from the one uploaded into.
+ */
 const checksums = new Map<string, string>();
 
 const checksumOf = async (file: File) => {
@@ -1457,7 +1486,7 @@ const withMedia = (adapter: FileAdapter, readOnly = false): FileAdapter => {
             !readOnly &&
             backend.upload && {
                 upload: async (file: File, folderId: string, options: UploadOptions) => {
-                    const sum = await checksumOf(file);
+                    const sum = `${libraryOf(folderId)}:${await checksumOf(file)}`;
                     const had = checksums.get(sum);
                     const found = had === undefined ? undefined : await locate(had, options.signal);
 
@@ -1588,32 +1617,82 @@ const withMedia = (adapter: FileAdapter, readOnly = false): FileAdapter => {
             return listedEntry({ ...group, name }, readOnly);
         },
         // What's kept of it goes with it, and of all that's in a group, as ids here are paths, and it's
-        // handed back as listed, so what's selected of it keeps its delivery.
+        // handed back as listed, so what's selected of it keeps its delivery. Into another library, a
+        // picture's sizes are made again there, and an asset a group points at, as its cover or its teaser,
+        // or a group holding one, is refused, and nothing sent with it goes, as those are only looked for in
+        // the library they're in.
         move: async (entries, targetId, options) => {
-            const result = await backend.move?.(entries.map(stored), targetId, options);
+            const leaving = entries.filter(({ id }) => libraryOf(id) !== libraryOf(targetId));
+            const held = leaving.find(usedBy);
+
+            if (held) {
+                const use = `${held.kind === "folder" ? "holds" : "is"} the ${usedBy(held)}`;
+
+                await wait(400, options.signal);
+
+                throw new Error(`“${held.name}” ${use}, so it has to stay in its library.`);
+            }
+
+            const given = new Map(entries.map((entry) => [entry.id, entry]));
+            const settled = new Map<string, FileEntry>();
+
+            // As each is there, so one stopped partway leaves nothing of those that went behind.
+            const settle = ({ id }: FileEntry, moved: FileEntry) => {
+                moveBelow(savedValues, `${readOnly}:${id}`, `${readOnly}:${moved.id}`);
+                moveBelow(storedNames, `${readOnly}:${id}`, `${readOnly}:${moved.id}`);
+                moveBelow(coversChanged, `${readOnly}:${id}`, `${readOnly}:${moved.id}`);
+                moveBelow(uploads, id, moved.id);
+                moveBelow(audioJobs, id, moved.id);
+                moveBelow(takenPosters, id, moved.id);
+                moveBelow(addedTracks, id, moved.id);
+                moveBelow(trackJobs, id, moved.id);
+                // Found again by its bytes where it is now, in the library it's in now.
+                [...checksums]
+                    .filter(([, each]) => each === id || each.startsWith(`${id}/`))
+                    .forEach(([sum, each]) => {
+                        checksums.delete(sum);
+                        checksums.set(
+                            `${libraryOf(moved.id)}${sum.slice(sum.indexOf(":"))}`,
+                            `${moved.id}${each.slice(id.length)}`,
+                        );
+                    });
+                Object.keys(GROUPS)
+                    .filter((each) => each === id || each.startsWith(`${id}/`))
+                    .forEach((each) => {
+                        GROUPS[`${moved.id}${each.slice(id.length)}`] = GROUPS[each];
+                        delete GROUPS[each];
+                    });
+
+                // A vector picture is one file at any size, so there's nothing to make of it.
+                if (libraryOf(id) !== libraryOf(moved.id) && isImage(moved) && moved.mimeType !== "image/svg+xml") {
+                    const before = uploads.get(moved.id);
+
+                    uploads.set(moved.id, {
+                        values: { ...before?.values, responsive: true },
+                        at: Date.now(),
+                        again: before?.again,
+                        moved: true,
+                    });
+                }
+
+                const now = named(moved.kind === "file" ? listedAs(moved) : moved);
+
+                settled.set(id, now);
+
+                return now;
+            };
+
+            const result = await backend.move?.(entries.map(stored), targetId, {
+                ...options,
+                onEntryDone: (entry, made) =>
+                    options.onEntryDone(given.get(entry.id) ?? entry, made && settle(entry, made)),
+            });
 
             return (
                 result && {
-                    entries: result.entries.map((moved, index) => {
-                        const { id } = entries[index];
-
-                        moveBelow(savedValues, `${readOnly}:${id}`, `${readOnly}:${moved.id}`);
-                        moveBelow(storedNames, `${readOnly}:${id}`, `${readOnly}:${moved.id}`);
-                        moveBelow(coversChanged, `${readOnly}:${id}`, `${readOnly}:${moved.id}`);
-                        moveBelow(uploads, id, moved.id);
-                        moveBelow(audioJobs, id, moved.id);
-                        moveBelow(takenPosters, id, moved.id);
-                        moveBelow(addedTracks, id, moved.id);
-                        moveBelow(trackJobs, id, moved.id);
-                        Object.keys(GROUPS)
-                            .filter((each) => each === id || each.startsWith(`${id}/`))
-                            .forEach((each) => {
-                                GROUPS[`${moved.id}${each.slice(id.length)}`] = GROUPS[each];
-                                delete GROUPS[each];
-                            });
-
-                        return named(moved.kind === "file" ? listedAs(moved) : moved);
-                    }),
+                    entries: result.entries.map(
+                        (moved, index) => settled.get(entries[index].id) ?? settle(entries[index], moved),
+                    ),
                 }
             );
         },

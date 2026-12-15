@@ -34,8 +34,21 @@
     font-weight: 700;
 }
 
-/* Opens the drawer of libraries, where the list doesn't dock; from `mediaMedium` it's docked. */
+/*
+ * Opens the drawer of libraries, where the list doesn't dock; from `mediaMedium` it's docked. A drag
+ * resting on it opens it too, and meanwhile it shows as hovered, which browsers don't show while dragging.
+ */
 .librariesButton {
+    &[data-drag-over="true"] {
+        background-color: var(--_fm-hover);
+    }
+
+    @media (forced-colors: active) {
+        &[data-drag-over="true"] {
+            outline: 2px solid Highlight;
+        }
+    }
+
     @container media-manager (min-width: 720px) {
         display: none;
     }

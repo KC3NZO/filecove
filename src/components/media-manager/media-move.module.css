@@ -41,6 +41,22 @@
     color: var(--_fm-text-secondary);
 }
 
+/* Over a group's libraries, in the list of them, as in the libraries' own list. */
+.groupTitle {
+    display: flex;
+    align-items: center;
+    min-height: 28px;
+    padding-inline: 8px;
+    color: var(--_fm-text-secondary);
+    font-weight: 600;
+}
+
+.libraryIcon {
+    display: inline-flex;
+    flex-shrink: 0;
+    color: var(--_fm-text-secondary);
+}
+
 .state {
     display: flex;
     flex-direction: column;

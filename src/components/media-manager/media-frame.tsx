@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { DragEvent, ReactNode, Ref, SetStateAction } from "react";
+import type { CSSProperties, DragEvent, ReactNode, Ref, SetStateAction } from "react";
 import { createPortal } from "react-dom";
 
 import { DragContext } from "../../contexts/drag-context";
@@ -45,6 +45,8 @@ import {
     groupsOfTrail,
     holdOf,
     layoutsOf,
+    holdsNoneOf,
+    librariesTaking,
     mediaToolbarGroups,
     movePlaceName,
     NO_GROUP_PICKS,
@@ -66,6 +68,7 @@ import { pressesKey, typesInField } from "../../utils/shortcut";
 import DragPreview from "../drag/drag-preview";
 import { FileTypeIcon, FolderTypeIcon } from "../icons/file-icon";
 import Icon from "../icons/icon";
+import NoticeBar from "../notice/notice-bar";
 import TransferPanel from "../transfers/transfer-panel";
 import Backdrop from "../ui/backdrop";
 import Text from "../ui/text";
@@ -94,8 +97,10 @@ import SelectionBar from "./selection-bar";
 
 import type { PropertiesCache } from "../../store/properties-cache";
 import type { TransferEnded } from "../../store/transfer-queue";
+import type { Notice } from "../notice/notice-bar";
 import type {
     AssetHold,
+    DraggedEntries,
     DragSource,
     DroppedFiles,
     DropInto,
@@ -330,6 +335,8 @@ interface MoveStep {
     entries: FileEntry[];
     /** The level what's selected was asked about at; none for the one shown. */
     levelKey?: string;
+    /** Whether it opens at the list of libraries, their own having nowhere else for them to go. */
+    atLibraries: boolean;
 }
 
 /**
@@ -381,6 +388,29 @@ interface MovePlace {
     trail: readonly FileEntry[];
     /** Either is gone, or somewhere not known, or under an id not known, so it isn't tried again. */
     lost?: boolean;
+    /** What it was sent with, a move a folder they were in, which are told of together. */
+    batch: MoveBatch;
+}
+
+/**
+ * The moves sent off together, a folder's entries each, as a search's results may be in several: how
+ * many entries they take, how many of them haven't ended, and what's gone so far, each with what it is
+ * now when that's known. What's done is said once, as the last of them ends.
+ */
+interface MoveBatch {
+    count: number;
+    waiting: number;
+    went: { entry: FileEntry; now: FileEntry | undefined }[];
+}
+
+/** What a finished move says over the library, with the level it went into, for Show, and what went. */
+interface MoveNotice extends Notice {
+    adapter: FileAdapter;
+    place: MovePlace;
+    /** The id of the folder it went into, the library's root by its own. */
+    targetId: string;
+    /** What went, as it is now, where the adapter said. */
+    entries: readonly FileEntry[];
 }
 
 /** Where an upload went: its library, and the root or group in it, with the groups on the way there. */
@@ -456,6 +486,8 @@ const NO_CHOICES: readonly MediaChoice[] = [];
 const NO_ACTIONS: readonly ToolbarGroup[] = [];
 // Files dragged in from outside are the panel's to take, a group taking none of them.
 const NO_UPLOADS_INTO = () => undefined;
+// The drawer's backdrop while something is dragged, so what's under it can still be dropped on.
+const PASS_THROUGH: CSSProperties = { pointerEvents: "none" };
 // The steps of the path, as places what's dragged can be dropped, apart from any group's id.
 const LEVEL_KEY = "\u0000level:";
 
@@ -783,6 +815,8 @@ const MediaFrame = ({
     // (`identityOf`), which the keys of the errors its backend answers go by.
     const [handedOrder, setHandedOrder] = useState<readonly string[] | null>(null);
     const panelRef = useRef<HTMLDivElement>(null);
+    // The library in it, under what covers it and apart from what's laid over it.
+    const libraryRef = useRef<HTMLDivElement>(null);
     // The grid of the level shown, which focuses an asset wherever it is, rendered or not.
     const gridRef = useRef<MediaGridHandle>(null);
     // The asset the view went back from, whose tile takes the focus back.
@@ -804,6 +838,21 @@ const MediaFrame = ({
     const [editStep, setEditStep] = useState<EditStep | null>(null);
     const movePlaces = useRef(new Map<number, MovePlace>());
     const moveEnded = useRef<TransferEnded | null>(null);
+    // What the last finished move did, over the library for a while.
+    const [moveNotice, setMoveNotice] = useState<MoveNotice | null>(null);
+    const closeMoveNotice = useCallback(() => setMoveNotice(null), []);
+    // It goes with what it says, or where that went, deleted, moved on or saved as something else since.
+    const dropMoveNotice = useCallback(
+        (served: FileAdapter, ids: ReadonlySet<string>) =>
+            setMoveNotice((shown) =>
+                shown &&
+                shown.adapter === served &&
+                [...shown.place.trail, ...shown.entries].some(({ id }) => ids.has(id))
+                    ? null
+                    : shown,
+            ),
+        [],
+    );
     const transfers = useTransferQueue(
         (item, outcome, items, made) => moveEnded.current?.(item, outcome, items, made),
         text,
@@ -857,6 +906,8 @@ const MediaFrame = ({
 
     // The libraries: docked where there's room, or a drawer while opened.
     const [librariesOpen, setLibrariesOpen] = useState(false);
+    // Whether the drawer was opened by a drag resting on its button, and goes again with that drag.
+    const [librariesForDrag, setLibrariesForDrag] = useState(false);
     const librariesRef = useRef<HTMLElement>(null);
     const librariesOpenerRef = useRef<HTMLButtonElement>(null);
 
@@ -880,14 +931,14 @@ const MediaFrame = ({
         return () => observer.disconnect();
     }, [several]);
 
-    // The drawer takes the focus as it opens, on the library shown.
+    // The drawer takes the focus as it opens, on the library shown, but for one opened for a drag.
     useEffect(() => {
         const list = librariesRef.current;
 
-        if (librariesOpen && list) {
+        if (librariesOpen && !librariesForDrag && list) {
             (list.querySelector<HTMLElement>('[aria-current="page"]') ?? list).focus();
         }
-    }, [librariesOpen]);
+    }, [librariesOpen, librariesForDrag]);
 
     // What the open level holds, as its adapter lists it: inside a group, in the backend's order, as an
     // album's tracks have theirs; at the root, the newest first. Groups aren't put first, so one coming
@@ -1803,6 +1854,7 @@ const MediaFrame = ({
             setProcessStep(null);
             setMoveStep(null);
             setEditStep(null);
+            setFieldsEdit(null);
             setCreatingAt(null);
 
             if (browsing) {
@@ -1886,7 +1938,9 @@ const MediaFrame = ({
         if (!found || !gridRef.current?.focusAt(index)) {
             (groupDetailsRef.current ?? searchButtonRef.current)?.focus();
         }
-    }, [shownEntries, state?.status, levelKey]);
+        // A finished move's Show may ask for the level already open, when only its notice goes, and a drag
+        // resting on the open library's row for the root a search is open at, when only the search does.
+    }, [shownEntries, state?.status, levelKey, moveNotice, searching]);
 
     // A group just made, with no details to open, takes the focus from the button once it's listed.
     useLayoutEffect(() => {
@@ -2911,13 +2965,17 @@ const MediaFrame = ({
         !!viewedEntry && !!sectionAdapter.delete && viewedChangeable && allows("delete", viewedEntry.permissions);
 
     // Whether the asset or group shown can be moved: where what's open can be, it allows it, and there's
-    // somewhere for it to go, a level above or another group here, so a flat library offers nothing.
+    // somewhere for it to go, a level above or another group here, or another library taking it, so a
+    // flat library alone of its kind offers nothing.
+    const viewedGoesHere =
+        viewedTrail.length > 0 || leveled.some((entry) => isGroup(entry) && entry.id !== viewedEntry?.id);
     const viewedMovable =
         !!viewedEntry &&
+        !!section &&
         !!sectionAdapter.move &&
         viewedChangeable &&
         allows("move", viewedEntry.permissions) &&
-        (viewedTrail.length > 0 || leveled.some((entry) => isGroup(entry) && entry.id !== viewedEntry.id));
+        (viewedGoesHere || librariesTaking(groups, section, [viewedEntry], adapter).length > 0);
 
     // Whether the asset shown can have its file replaced: its adapter replaces files, and its library
     // takes files and can be changed where it is, as an upload into that level would need, and the
@@ -3165,6 +3223,7 @@ const MediaFrame = ({
                     movePlaces.current.set(id, { ...place, lost: true });
                 }
             });
+            dropMoveNotice(sectionAdapter, ids);
             forgetStates(sectionAdapter, [...ids]);
             gone.forEach((entry) => propertiesCache.forgetDetails(entry, sectionAdapter));
             relistAll(sectionAdapter, folderIds);
@@ -3182,6 +3241,7 @@ const MediaFrame = ({
             adapterOf,
             leaveGroup,
             dropFromLevel,
+            dropMoveNotice,
             forgetStates,
             propertiesCache,
             sectionAdapter,
@@ -3265,16 +3325,18 @@ const MediaFrame = ({
         const targetId = group?.id ?? into.rootId;
         const served = adapterOf(into);
         const sent = new Set<string>();
+        const going = parts.filter(({ source, entries }) => source.id !== targetId && entries.length > 0);
+        const batch: MoveBatch = {
+            count: going.reduce((sum, { entries }) => sum + entries.length, 0),
+            waiting: going.length,
+            went: [],
+        };
 
-        parts.forEach(({ from, among, source, entries }) => {
-            if (source.id === targetId || entries.length === 0) {
-                return;
-            }
-
+        going.forEach(({ from, among, source, entries }) => {
             const target = { id: targetId, name: movePlaceName(group, into, from) };
             const id = transfers.queue.add("move", served, served, entries, source, target, "keepBoth");
 
-            movePlaces.current.set(id, { fromId: from.id, fromTrail: among, sectionId: into.id, trail: to });
+            movePlaces.current.set(id, { fromId: from.id, fromTrail: among, sectionId: into.id, trail: to, batch });
             entries.forEach((entry) => sent.add(entry.id));
         });
 
@@ -3288,10 +3350,11 @@ const MediaFrame = ({
         return sent;
     };
 
-    // Sent off into the level with these groups open, from the move step: the asset or group shown, back
-    // to the library, or what's selected; the one after the first of them takes the focus, as they're
-    // gone from here at once.
-    const startMove = (to: readonly FileEntry[]) => {
+    // Sent off into the level of a library (`into`) with these groups open, from the move step, which only
+    // offers those taking them: the asset or group shown, back to the library, or what's selected; the one
+    // after the first of them takes the focus, as they're gone from here at once. The user stays here,
+    // wherever they went.
+    const startMove = (into: MediaSection, to: readonly FileEntry[]) => {
         if (!section || !shownMove) {
             return;
         }
@@ -3310,7 +3373,7 @@ const MediaFrame = ({
                         entries: [viewed.entry],
                     },
                 ],
-                section,
+                into,
                 to,
             );
             deletedAtRef.current = viewed.index;
@@ -3321,7 +3384,7 @@ const MediaFrame = ({
 
             queueMoves(
                 partsOf(entries).map((part) => ({ ...part, from: section })),
-                section,
+                into,
                 to,
             );
 
@@ -3354,26 +3417,38 @@ const MediaFrame = ({
             ? { parts: partsOf(carried).map(({ among, entries }) => ({ section, trail: [...among], entries })), grabbed }
             : null;
 
-    // What's dropped on a group or a step of the path goes into that level of the library open, where it
-    // takes what's dragged from the library it was listed in (`takesFrom`), another one if the open one
-    // changed under the drag, and by the move step's rules: never into one of them or below one, nor
-    // where they all are already, with a group among them only where the library says one can be, and not
-    // where the group, or the root as its listing says, says nothing can be written. It always moves,
-    // whatever keys are held, as a library holds an asset once; the backend has the final say.
+    // Whether a library takes what's dragged, each part from the library it was listed in (`takesFrom`),
+    // which isn't the one open if that changed under the drag, with a level that would (`holdsNoneOf`).
+    const takesDragged = (library: MediaSection, { parts }: DraggedEntries) =>
+        parts.every((part) => {
+            const from = sectionsById.get(part.section.id);
+
+            return (
+                !!from &&
+                part.adapter === adapterOf(library) &&
+                !holdsNoneOf(library, part.entries) &&
+                takesFrom(library, from, part.entries, adapter)
+            );
+        });
+
+    // What's dropped on a group, a step of the path or the open level itself goes into that level of the
+    // library open, and on a library in the list of them into its root, where it takes what's dragged, and by the move step's
+    // rules: never into one of them or below one, nor where they all are already, with a group among them
+    // only where the library says one can be, and not where the group, or the level's listing as far as
+    // it's known, says nothing can be written. It always moves, whatever keys are held, as a library
+    // holds an asset once; the backend has the final say. The user stays in the library open.
     const dropInto: DropInto = (dragged, _keys, targetSection, targetTrail) => {
-        // The frame's own targets, whose ways are the groups as listed (`groupTargetOf`, `levelTargetAt`),
-        // are the only ones of its section, so a way that isn't entries isn't one of them.
-        if (
-            !section ||
-            targetSection.id !== section.id ||
-            !targetTrail.every((ref): ref is FileEntry => "kind" in ref)
-        ) {
+        const library = sectionsById.get(targetSection.id);
+
+        // The frame's own targets, whose ways are the groups as listed (`groupTargetOf`, `levelTargetAt`,
+        // `libraryTargetOf`), are the only ones there are, so a way that isn't entries isn't one of them.
+        if (!library || !targetTrail.every((ref): ref is FileEntry => "kind" in ref)) {
             return undefined;
         }
 
         const into: readonly FileEntry[] = targetTrail;
         const target = into.at(-1);
-        const targetId = target?.id ?? section.rootId;
+        const targetId = target?.id ?? library.rootId;
         const entries = dragged.parts.flatMap((part) => part.entries);
         const ids = new Set(entries.map(({ id }) => id));
         // The folder a part was in, by its own library, whose root is what an empty way means.
@@ -3383,15 +3458,11 @@ const MediaFrame = ({
         });
 
         if (
-            dragged.parts.some((part) => {
-                const from = sectionsById.get(part.section.id);
-
-                return !from || part.adapter !== sectionAdapter || !takesFrom(section, from, part.entries, adapter);
-            }) ||
+            !takesDragged(library, dragged) ||
             into.some(({ id }) => ids.has(id)) ||
             dragged.parts.every((part) => sourceOf(part).id === targetId) ||
-            (entries.some(isGroup) && !(groupRule(section, target ?? null) ?? true)) ||
-            !allows("write", target?.permissions, !target && !inGroup ? state?.permissions : undefined)
+            (entries.some(isGroup) && !(groupRule(library, target ?? null) ?? true)) ||
+            !allows("write", target?.permissions, store.get(folderKey(library.id, targetId))?.permissions)
         ) {
             return undefined;
         }
@@ -3410,7 +3481,7 @@ const MediaFrame = ({
 
                         return from ? [{ from, among, source: sourceOf(part), entries: part.entries }] : [];
                     }),
-                    section,
+                    library,
                     into,
                 );
 
@@ -3431,6 +3502,80 @@ const MediaFrame = ({
         frameRef,
     );
     const draggedIds = drag.context.dragged?.get(sectionAdapter);
+    const dragging = !!drag.context.dragged;
+    // Whether files dragged in from outside may open another library: not over an asset or a step, which
+    // would go with what's filled in.
+    const filesGoOn = !viewed && !shownStep && !formingGroup && !selectionStep;
+
+    // Whether a library may take what's dragged, the entries or files from outside, at one of its levels.
+    const takesDrag = (library: MediaSection) =>
+        drag.dragged
+            ? takesDragged(library, drag.dragged)
+            : filesGoOn && takesUploads(library) && !!adapterOf(library).upload;
+
+    // Where the open library shows its root, whole, which is where a drag resting on its own row goes.
+    const atRoot = trail.length === 0 && !searching;
+
+    // Where the libraries don't dock, a drag resting on the button opening their drawer opens it for that
+    // drag, so what's dragged can be dropped on a library or rest on one to go into it, while there's one
+    // to go to from here.
+    const openLibrariesForDrag = () => {
+        if (
+            !librariesOpen &&
+            sections.some((library) => takesDrag(library) && !(atRoot && library.id === sectionId))
+        ) {
+            setLibrariesForDrag(true);
+            setLibrariesOpen(true);
+        }
+    };
+
+    const endLibrariesForDrag = () => {
+        if (librariesForDrag) {
+            setLibrariesForDrag(false);
+            setLibrariesOpen(false);
+        }
+    };
+
+    // However a drag of entries ends, dropped anywhere or called off, mouse or touch. Files dragged in
+    // from outside end with the drop, or by leaving the frame (its handlers).
+    const wasDragging = useRef(false);
+
+    useEffect(() => {
+        if (wasDragging.current && !dragging) {
+            endLibrariesForDrag();
+        }
+
+        wasDragging.current = dragging;
+    });
+
+    // A library in the list of them, as somewhere what's dragged can go: its root.
+    const libraryTargetOf = (library: MediaSection): DropTarget => ({ key: library.id, section: library, trail: [] });
+
+    // A drag resting on a library that may take what's dragged opens it at its root, the open one too,
+    // from inside a group or a search, the drag going on there, so any of its groups can be reached, and
+    // the drawer gives way to it, the focus in it going back to its button.
+    const holdLibrary = (library: MediaSection) => {
+        if (!takesDrag(library)) {
+            return;
+        }
+
+        if (librariesOpen && librariesRef.current?.contains(document.activeElement)) {
+            librariesOpenerRef.current?.focus();
+        }
+
+        setLibrariesForDrag(false);
+        setLibrariesOpen(false);
+
+        if (library.id !== sectionId || !atRoot) {
+            levelFocusRef.current = {
+                key: `${library.id}/${library.rootId}`,
+                // Back at its own root, the group left takes the focus, as on going up to it.
+                groupId: library.id === sectionId ? (trail[0]?.id ?? null) : null,
+                waited: false,
+            };
+            leaveFor(library, NO_TRAIL);
+        }
+    };
 
     // A mouse drag from an asset or group carries what's selected when it's among it, or else it alone,
     // selected alone first, as a file manager's does.
@@ -3495,18 +3640,24 @@ const MediaFrame = ({
         section: section ?? NO_SECTION,
         trail: trail.slice(0, depth),
     });
+    // The level open, anywhere in it but on a group, which takes what isn't in it: from another library or
+    // level, gone into under the drag, or from below it, as a search found it.
+    const openTarget = levelTargetAt(trail.length);
 
     // What's selected while browsing, at the library's foot: whether it can be moved, all of it, there
-    // being somewhere to go, and deleted, all of it, and the question before deleting it.
+    // being somewhere to go, in its library or in another taking it, and deleted, all of it, and the
+    // question before deleting it.
+    const selectionGoesHere =
+        trail.length > 0 ||
+        shownSelected.some(({ id }) => placeOf(id) !== trail) ||
+        leveled.some((entry) => isGroup(entry) && !selectedIds.has(entry.id));
     const selectionMovable =
         shownSelected.length > 0 &&
         !!section &&
         !!sectionAdapter.move &&
         !section.readOnly &&
         shownSelected.every(movable) &&
-        (trail.length > 0 ||
-            shownSelected.some(({ id }) => placeOf(id) !== trail) ||
-            leveled.some((entry) => isGroup(entry) && !selectedIds.has(entry.id)));
+        (selectionGoesHere || librariesTaking(groups, section, shownSelected, adapter).length > 0);
     const selectionDeletable =
         shownSelected.length > 0 &&
         !!section &&
@@ -3621,7 +3772,15 @@ const MediaFrame = ({
     };
 
     const moveSelection =
-        selectionMovable && section ? () => setMoveStep({ sectionId: section.id, entries: shownSelected, levelKey }) : undefined;
+        selectionMovable && section
+            ? () =>
+                  setMoveStep({
+                      sectionId: section.id,
+                      entries: shownSelected,
+                      levelKey,
+                      atLibraries: !selectionGoesHere,
+                  })
+            : undefined;
 
     const closeMove = () => {
         if (shownMove?.levelKey !== undefined) {
@@ -3758,6 +3917,7 @@ const MediaFrame = ({
             const leaves = trailAfter(place.fromTrail, nowOf, to?.trail, true);
 
             movePlaces.current.set(id, {
+                ...place,
                 sectionId: (goes && to?.sectionId) ?? place.sectionId,
                 trail: goes ?? place.trail,
                 fromId: (leaves && to?.sectionId) ?? place.fromId,
@@ -3824,7 +3984,7 @@ const MediaFrame = ({
             item.conflict,
         );
 
-        movePlaces.current.set(id, place);
+        movePlaces.current.set(id, { ...place, batch: { count: left.length, waiting: 1, went: [] } });
     };
 
     const clearMoves = () => {
@@ -3861,6 +4021,38 @@ const MediaFrame = ({
             });
             const [first] = item.entries;
 
+            if (place) {
+                place.batch.waiting -= 1;
+                place.batch.went.push(...went);
+            }
+
+            // What was sent together is said once, as the last of it ends, and shown over the library, with
+            // Show going to where it went, as the user stays where they are.
+            const sayMoved = () => {
+                if (!place || place.batch.waiting > 0 || place.batch.went.length === 0) {
+                    return false;
+                }
+
+                const { count, went: gone } = place.batch;
+                const target = isolate(item.target.name);
+                const message =
+                    gone.length < count
+                        ? text.movePartlyDone(gone.length, count, target)
+                        : text.moveDone(count, isolate((gone[0].now ?? gone[0].entry).name), target);
+
+                announce(message);
+                setMoveNotice((previous) => ({
+                    id: (previous?.id ?? 0) + 1,
+                    message,
+                    adapter: item.adapter,
+                    place,
+                    targetId: item.target.id,
+                    entries: gone.flatMap(({ now }) => now ?? []),
+                }));
+
+                return true;
+            };
+
             if (outcome !== "failed") {
                 movePlaces.current.delete(item.id);
             }
@@ -3870,7 +4062,7 @@ const MediaFrame = ({
             }
 
             if (went.length === 0) {
-                if (outcome === "failed") {
+                if (!sayMoved() && outcome === "failed") {
                     announce(
                         text.moveFailedNotice(item.entries.length, isolate(first.name), isolate(item.target.name)),
                     );
@@ -4005,15 +4197,8 @@ const MediaFrame = ({
             // paths gives one back to what's moved back.
             forgetStates(item.adapter, [...nowOf.keys(), ...went.flatMap(({ now }) => now?.id ?? [])]);
             went.forEach(({ entry }) => propertiesCache.forgetDetails(entry, item.adapter));
-
-            const [{ entry, now }] = went;
-            const target = isolate(item.target.name);
-
-            announce(
-                went.length < item.entries.length
-                    ? text.movePartlyDone(went.length, item.entries.length, target)
-                    : text.moveDone(went.length, isolate(now?.name ?? entry.name), target),
-            );
+            dropMoveNotice(item.adapter, new Set(nowOf.keys()));
+            sayMoved();
         };
     });
 
@@ -4070,6 +4255,7 @@ const MediaFrame = ({
             followMoves(sectionAdapter, saved, null);
         }
 
+        dropMoveNotice(sectionAdapter, new Set([group.id]));
         propertiesCache.forgetDetails(group, sectionAdapter);
         relistAll(sectionAdapter);
         setEditStep(null);
@@ -4250,10 +4436,13 @@ const MediaFrame = ({
                 const over = panel
                     ? Array.from(panel.querySelectorAll<HTMLElement>(":scope > section")).at(-1)
                     : undefined;
+                // Only in the library itself, as a finished move's notice is in the panel too, whose
+                // buttons go with it.
+                const library = libraryRef.current;
                 const target =
                     over ??
-                    panel?.querySelector<HTMLElement>('[role="listbox"] [role="option"][tabindex="0"]') ??
-                    panel?.querySelector<HTMLElement>("button, [tabindex='0']") ??
+                    library?.querySelector<HTMLElement>('[role="listbox"] [role="option"][tabindex="0"]') ??
+                    library?.querySelector<HTMLElement>("button, [tabindex='0']") ??
                     groupDetailsRef.current ??
                     searchButtonRef.current;
 
@@ -4279,6 +4468,59 @@ const MediaFrame = ({
         }),
         [],
     );
+
+    // Show on a finished move's notice: the level it went into, in its library, while that's there, served
+    // and rooted as it was, with what went selected while browsing, and the first of it taking the focus.
+    // Not where that level is now unknown, as a group on the way to it went while the move was running.
+    const noticeLibrary = moveNotice ? sectionsById.get(moveNotice.place.sectionId) : undefined;
+    const showsMoved =
+        !!moveNotice &&
+        !!noticeLibrary &&
+        !moveNotice.place.lost &&
+        adapterOf(noticeLibrary) === moveNotice.adapter &&
+        (moveNotice.place.trail.length > 0 || noticeLibrary.rootId === moveNotice.targetId);
+
+    const showMoved = () => {
+        if (!moveNotice || !noticeLibrary || !showsMoved) {
+            return;
+        }
+
+        const { place, entries } = moveNotice;
+        const [first] = entries;
+
+        levelFocusRef.current = {
+            key: `${noticeLibrary.id}/${place.trail.at(-1)?.id ?? noticeLibrary.rootId}`,
+            groupId: first?.id ?? null,
+            waited: false,
+        };
+        closeMoveNotice();
+        setChosenOverlay(false);
+        // Should it be the level already open, what it was asking about was selected before this.
+        setDeleteAsk(null);
+        leaveFor(noticeLibrary, place.trail);
+
+        if (browsing && first) {
+            setPicks({
+                items: entries.map((asset) => ({
+                    sectionId: noticeLibrary.id,
+                    asset,
+                    values: NO_VALUES,
+                    trail: place.trail,
+                })),
+                anchor: { sectionId: noticeLibrary.id, id: first.id },
+            });
+        }
+    };
+
+    // The notice going with the focus in it: to what's shown, or left for what Show goes to, once it's
+    // listed, which only takes it from nothing.
+    const focusFromNotice = () => {
+        if (!levelFocusRef.current) {
+            api.current?.focus();
+        } else if (document.activeElement instanceof HTMLElement) {
+            document.activeElement.blur();
+        }
+    };
 
     const failure = search.on ? search.error : state?.error;
     const errorMessage =
@@ -4352,25 +4594,42 @@ const MediaFrame = ({
                 }
 
                 drag.end();
+                endLibrariesForDrag();
+            }}
+            // Files dragged in from outside that leave take the drawer opened for them away.
+            onDragLeave={(event) => {
+                if (
+                    carriesFiles(event) &&
+                    !(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))
+                ) {
+                    endLibrariesForDrag();
+                }
             }}
             onDragEnd={drag.end}
         >
-            {several && (
-                <>
-                    <Backdrop open={librariesOpen} className={styles.librariesBackdrop} onClick={closeLibraries} />
-                    <LibraryList
-                        ref={librariesRef}
-                        groups={groups}
-                        openId={section?.id}
-                        open={librariesOpen}
-                        onOpen={openSection}
-                        onClose={closeLibraries}
-                        attributes={slotProps.libraries}
-                        inert={filtersPanel.covers}
-                    />
-                </>
-            )}
             <DragContext value={drag.context}>
+                {several && (
+                    <>
+                        <Backdrop
+                            open={librariesOpen}
+                            className={styles.librariesBackdrop}
+                            style={dragging || librariesForDrag ? PASS_THROUGH : undefined}
+                            onClick={closeLibraries}
+                        />
+                        <LibraryList
+                            ref={librariesRef}
+                            groups={groups}
+                            openId={section?.id}
+                            open={librariesOpen}
+                            onOpen={openSection}
+                            onClose={closeLibraries}
+                            dropTargetOf={libraryTargetOf}
+                            onDragHold={holdLibrary}
+                            attributes={slotProps.libraries}
+                            inert={filtersPanel.covers}
+                        />
+                    </>
+                )}
                 {/* Out of reach while the filters' dialog is over the frame, as the rest of it is. */}
                 <div className={styles.main} inert={filtersPanel.covers}>
                     <MediaHeader
@@ -4388,6 +4647,7 @@ const MediaFrame = ({
                         librariesOpen={librariesOpen}
                         librariesOpenerRef={librariesOpenerRef}
                         onOpenLibraries={() => setLibrariesOpen(true)}
+                        onDragOpenLibraries={openLibrariesForDrag}
                         searchable={searchable}
                         // The field, opened or holding what's typed; filters alone search without it.
                         searching={fieldOpen && searchable}
@@ -4500,7 +4760,11 @@ const MediaFrame = ({
                         onDrop={takeDrop}
                         onPaste={pasteFiles}
                     >
-                        <div className={styles.grid} data-covered={!!viewed || !!shownStep || formingGroup || selectionStep}>
+                        <div
+                            ref={libraryRef}
+                            className={styles.grid}
+                            data-covered={!!viewed || !!shownStep || formingGroup || selectionStep}
+                        >
                             {filtersPanel.drawn && !modalFilters && levelFilters.form && levelFilters.params && (
                                 <MediaFilters
                                     // Each level's own, as each asks the library for its own form.
@@ -4571,6 +4835,7 @@ const MediaFrame = ({
                                     onDragStart={dragsHere ? startDrag : undefined}
                                     draggedIds={draggedIds}
                                     dropTargetOf={dragsHere ? groupTargetOf : undefined}
+                                    levelDropTarget={dragsHere ? openTarget : undefined}
                                     onDelete={askDelete}
                                     onClearSelection={clearSelection}
                                     status={search.on ? search.status : (state?.status ?? "loading")}
@@ -4647,7 +4912,12 @@ const MediaFrame = ({
                                 }
                                 onMove={
                                     viewedMovable
-                                        ? () => setMoveStep({ sectionId: section.id, entries: [viewed.entry] })
+                                        ? () =>
+                                              setMoveStep({
+                                                  sectionId: section.id,
+                                                  entries: [viewed.entry],
+                                                  atLibraries: !viewedGoesHere,
+                                              })
                                         : undefined
                                 }
                                 onReplace={
@@ -4732,6 +5002,8 @@ const MediaFrame = ({
                                         : shownMove.entries
                                 }
                                 section={section}
+                                libraries={librariesTaking(groups, section, shownMove.entries, adapter)}
+                                atLibraries={shownMove.atLibraries}
                                 from={shownMove.levelKey === undefined ? viewedTrail : trail}
                                 sources={
                                     shownMove.levelKey === undefined
@@ -4796,6 +5068,26 @@ const MediaFrame = ({
                                 }}
                             />
                         )}
+                        {/* Over the bottom of the library, above the bar of what's selected, however tall
+                            that is, or a step's buttons. */}
+                        <div className={styles.notice}>
+                            <NoticeBar
+                                notice={moveNotice}
+                                showLabel={showsMoved ? text.mediaShowMoved : undefined}
+                                onShow={showMoved}
+                                onAction={closeMoveNotice}
+                                onClose={closeMoveNotice}
+                                raised={
+                                    !!shownStep ||
+                                    formingGroup ||
+                                    selectionStep ||
+                                    !!shownProcess ||
+                                    !!shownEdit ||
+                                    !!shownMove
+                                }
+                                onFocusLost={focusFromNotice}
+                            />
+                        </div>
                         {dropping && section && <DropZone label={text.mediaDropToUpload(isolate(levelName))} />}
                         {barShown && section && shownDeleteAsk ? (
                             <AssetDelete

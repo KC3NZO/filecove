@@ -3,7 +3,7 @@ import { useCallback, useRef, useState } from "react";
 import { MediaManager } from "../src";
 import { createMediaActions } from "./media-actions";
 import { renderAudio, renderGroup, renderGroupHeader, renderStock } from "./media-assets";
-import { pickForm, stockPickForm } from "./media-fields";
+import { pickForm, productPickForm, stockPickForm } from "./media-fields";
 import { documentFilters, imageFilters } from "./media-filters";
 import { groupForm } from "./media-groups";
 import { audioPreviewer, hlsPreviewer } from "./media-previewers";
@@ -70,7 +70,7 @@ const oneVideoAtMost = (_asset: FileEntry, section: MediaSection, choices: reado
     "Only one video can be used";
 
 /**
- * The playground's libraries, on two backends: this site's, a root a kind, whose videos are
+ * The playground's libraries, on two backends: this site's, a root each, two of pictures, whose videos are
  * delivered by HLS and so previewed by its own player, and show their renditions, poster and tracks
  * by definitions of their own, which take subtitles, audio tracks and a poster uploaded into them, and
  * a stock library's, read-only. This site's take uploads of their own kind, asking first what its
@@ -93,6 +93,20 @@ const libraries: MediaSectionGroup[] = [
                 uploadForm: imageUploadForm,
                 processForm: imageProcessForm,
                 filterForm: imageFilters,
+            },
+            // A second library of pictures on the same backend, holding no groups, for what's moved
+            // between the two: each takes from the other, as neither sets `importFrom`.
+            {
+                id: "products",
+                label: "Product images",
+                kind: "image",
+                rootId: "/products",
+                layouts: ["grid", "list"],
+                createGroups: false,
+                acceptUploads: "image/*",
+                uploadForm: imageUploadForm,
+                processForm: imageProcessForm,
+                pickForm: productPickForm,
             },
             {
                 id: "videos",

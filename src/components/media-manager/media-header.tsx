@@ -1,5 +1,6 @@
 import type { FocusEvent, KeyboardEvent, Ref, RefObject } from "react";
 
+import { useDragHold } from "../../hooks/use-drop-target";
 import { useLocale } from "../../hooks/use-locale";
 import { fmClasses } from "../../styles/classes";
 import { cx } from "../../utils/cx";
@@ -32,6 +33,8 @@ interface MediaHeaderProps {
     librariesOpen: boolean;
     librariesOpenerRef: Ref<HTMLButtonElement>;
     onOpenLibraries: () => void;
+    /** A drag has rested on that button, which opens the drawer for it. */
+    onDragOpenLibraries?: () => void;
     /** Whether the search can be used, which it can't while something else is in the library's place. */
     searchable: boolean;
     /** Whether the search field is open, in place of the library's name. */
@@ -89,6 +92,9 @@ const INLINE_ACTIONS = 2;
 
 const NO_ACTIONS: readonly ToolbarGroup[] = [];
 
+// The picker has one library, so no button for a drag to rest on.
+const NO_HOLD = () => {};
+
 /**
  * Above the library: the button opening the libraries where they don't dock, its name, or the path
  * to the group open, each step of it going back there, or the search field in its place while
@@ -108,6 +114,7 @@ const MediaHeader = ({
     librariesOpen,
     librariesOpenerRef,
     onOpenLibraries,
+    onDragOpenLibraries = NO_HOLD,
     searchable,
     searching,
     query,
@@ -137,6 +144,7 @@ const MediaHeader = ({
 }: MediaHeaderProps) => {
     const { text, formatNumber } = useLocale();
     const inGroup = trail.length > 0;
+    const librariesHold = useDragHold(onDragOpenLibraries);
     // What's open: the search goes through this, and a level up goes to the one before.
     const levelName = trail.at(-1)?.name ?? section?.label ?? "";
 
@@ -182,7 +190,9 @@ const MediaHeader = ({
                         label={text.mediaChooseLibrary}
                         className={styles.librariesButton}
                         aria-expanded={librariesOpen}
+                        data-drag-over={librariesHold.over}
                         onClick={onOpenLibraries}
+                        {...librariesHold.handlers}
                     >
                         <Icon name="menu" fontSize="small" />
                     </TooltipIconButton>

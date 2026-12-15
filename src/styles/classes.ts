@@ -110,7 +110,7 @@ export const fmClasses = {
     trashBar: "fm-trash-bar",
     /** The bar of the touch selection mode. */
     selectionBar: "fm-selection-bar",
-    /** The notice over the content saying what was done, with Undo. */
+    /** The notice over the content saying what was done, with Undo, and over a library once a move is done, with Show. */
     notice: "fm-notice",
     /** The box drawn while selecting by dragging. */
     marquee: "fm-marquee",
@@ -158,7 +158,7 @@ export const fmClasses = {
     // The media manager and the picker.
     /** The list of libraries. */
     mediaLibraries: "fm-media-libraries",
-    /** A library in it, `aria-current` for the open one. */
+    /** A library in it, `aria-current` for the open one, `data-drop-target` while what's dragged would go into it. */
     mediaLibrary: "fm-media-library",
     /** The bar over a library, with its name or search and its buttons. */
     mediaHeader: "fm-media-header",
@@ -175,7 +175,7 @@ export const fmClasses = {
     mediaFiltersDialog: "fm-media-filters-dialog",
     /** The row under the header of the filters set, as chips (`MediaFilterForm.chips`), and Clear all. */
     mediaFilterChips: "fm-media-filter-chips",
-    /** A library's assets and groups, as tiles or rows. */
+    /** A library's assets and groups, as tiles or rows, `data-drop-target` while what's dragged would go into the level open. */
     mediaGrid: "fm-media-grid",
     /**
      * An asset or group in the grid, around how it's drawn, `aria-selected` while chosen, `data-layout`

@@ -16,6 +16,8 @@ interface GroupPathProps {
     label: string;
     /** The groups gone into from its root, to the one open. */
     trail: readonly FileEntry[];
+    /** A level above the library, before its name, as the move step's list of libraries is. */
+    above?: { label: string; onOpen: () => void };
     /** Goes to the level with that many groups of the trail open. */
     onGoToLevel: (depth: number) => void;
     /** Whether the level it ends at names what's shown as a heading, as it does in the header. */
@@ -42,7 +44,7 @@ const depthAt = (event: DragEvent) => {
  * library's name and the groups on the way, each going back there, and the one open, which names
  * what's shown: the library itself, with no group open.
  */
-const GroupPath = ({ label, trail, onGoToLevel, heading = true, dropTargetAt }: GroupPathProps) => {
+const GroupPath = ({ label, trail, above, onGoToLevel, heading = true, dropTargetAt }: GroupPathProps) => {
     const { text } = useLocale();
     const before = trail.length > 0 ? [label, ...trail.slice(0, -1).map(({ name }) => name)] : [];
     // Each step before the one open, which is where what's dragged is already, or with what's dragged
@@ -67,6 +69,14 @@ const GroupPath = ({ label, trail, onGoToLevel, heading = true, dropTargetAt }: 
     return (
         <nav aria-label={text.mediaGroupPath} className={cx(styles.path, fmClasses.mediaGroupPath)}>
             <ol className={styles.list} {...(dropTargetAt && drop.handlers)}>
+                {above && (
+                    <li className={styles.item}>
+                        <ButtonBase title={above.label} className={styles.crumb} onClick={above.onOpen}>
+                            <bdi>{above.label}</bdi>
+                        </ButtonBase>
+                        <Icon name="chevronRight" className={styles.separator} aria-hidden />
+                    </li>
+                )}
                 {before.map((name, depth) => (
                     <li key={trail[depth - 1]?.id ?? ""} className={styles.item}>
                         <ButtonBase

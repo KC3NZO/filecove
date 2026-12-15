@@ -77,7 +77,8 @@ const speedAt = (offset: number) => (offset < EDGE ? Math.ceil(((EDGE - Math.max
  * Drag and drop of entries, out of the content or the sidebar tree and into a folder in either.
  * The drag under way is kept here rather than in its `dataTransfer`, which can't be read until the
  * drop, so every view can tell where the entries may go and fade them wherever it lists them.
- * `context` goes to `DragContext`; `onPointerDownCapture` and `end` go on `rootRef`'s element,
+ * `context` goes to `DragContext`, and `dragged` is the entries themselves, for the caller;
+ * `onPointerDownCapture` and `end` go on `rootRef`'s element,
  * around every view, `end` for both `drop` and `dragend`. `uploadInto` is handed on to the views as
  * it is, for files dragged in from outside.
  *
@@ -561,5 +562,5 @@ export const useEntryDrag = (
         window.addEventListener("pointercancel", lift);
     };
 
-    return { context, previewRef, preview, effect, onPointerDownCapture, end };
+    return { context, dragged, previewRef, preview, effect, onPointerDownCapture, end };
 };

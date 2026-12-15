@@ -27,6 +27,7 @@ import type {
     MediaLayout,
     MediaPickForm,
     MediaSection,
+    MediaSectionGroup,
     MediaUploadCheck,
     PropertyDefinition,
     PropertyDefinitionGroup,
@@ -112,6 +113,39 @@ export const takesFrom = (
     !source.readOnly &&
     importsFrom(target, source) &&
     !entries.some(({ id }) => id === target.rootId);
+
+/**
+ * Whether a library says outright that it holds no new groups (`createGroups: false`) with a group among
+ * these entries, so no level of it takes them. One saying so by the level is asked of each (`groupRule`).
+ */
+export const holdsNoneOf = ({ createGroups }: MediaSection, entries: readonly FileEntry[]) =>
+    createGroups === false && entries.some(({ kind }) => kind === "folder");
+
+/**
+ * The libraries these entries, listed in `source`, can go through, in their groups as the app gives
+ * them: those taking them (`takesFrom`), with `source` itself, as they may go elsewhere in it too. None
+ * at all when no other library takes them. One with no level that would (`holdsNoneOf`) is left out.
+ */
+export const librariesTaking = (
+    groups: readonly MediaSectionGroup[],
+    source: MediaSection,
+    entries: readonly FileEntry[],
+    adapter: FileAdapter,
+): MediaSectionGroup[] => {
+    const taking = (library: MediaSection) =>
+        library.id !== source.id &&
+        !holdsNoneOf(library, entries) &&
+        takesFrom(library, source, entries, adapter);
+
+    return groups.some(({ sections }) => sections.some(taking))
+        ? groups
+              .map((group) => ({
+                  ...group,
+                  sections: group.sections.filter((library) => library.id === source.id || taking(library)),
+              }))
+              .filter(({ sections }) => sections.length > 0)
+        : [];
+};
 
 /**
  * The form a group made at a level of a library is asked by: the library's own, where its adapter takes

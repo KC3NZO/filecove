@@ -74,7 +74,7 @@ Every call takes a `signal`. Calls that change the backend (`rename`, `copy`, `d
 | `rename(entry, name, { signal })` | Rename |
 | `checkName(name, { kind, parentId, entry })` | your backend's naming rules, checked as the user types |
 | `copy(entries, targetId, options)` | Copy to…, copy and paste, dragging with Ctrl, within this adapter |
-| `move(entries, targetId, options)` | Move to…, cut and paste, dragging, within this adapter; the media manager's Move and dragging onto a group |
+| `move(entries, targetId, options)` | Move to…, cut and paste, dragging, within this adapter; the media manager's Move to… and dragging, within a library and into another of its `kind` |
 | `delete(entries, { signal, onEntryDone })` | Delete, emptying the trash, moving entries out to another adapter; the media manager's Delete, of one or several |
 | `trash(entries, { signal })` | Move to trash, undoable |
 | `restore(entries, { signal, conflict })` | Restore from the trash |
