@@ -2,6 +2,17 @@
 
 filecove follows [semantic versioning](https://semver.org). Below 1.0, a minor version (0.2.0) may change the API; a patch (0.1.1) never does.
 
+## Unreleased (0.3.0)
+
+- Moving between libraries in `MediaManager`: Move to…, in an asset's view and for what's selected, goes up to a list of the other libraries that take the items, and what's dragged can be dropped on a library in the list of libraries, going into its root, or rest on one to open it and be dropped there or in one of its groups. It's the adapter's `move` with the other library's root or group as the target; nothing is downloaded or uploaded, and no adapter member is added. What's picked of it becomes a pick of the library it went to, its values kept, and uploads and failed moves in the panels follow it.
+- **On by default**: a library takes from every other of its `kind` served by the same adapter object, so an app with several such libraries gets it on upgrading. `MediaSection.importFrom` (the file manager's `SectionImports`) narrows it, and `importFrom: false` turns it off for a library. A library with no groups, which offered no Move, offers it once another takes its items.
+- A finished move in `MediaManager` shows a notice over the library, with Show going to where the items went, selecting them while browsing (`fmClasses.notice`). Items of several folders moved together are told of once.
+- Try again, on a move that failed in the media manager, sends only what didn't go, as far as the adapter said, to where its group is now. In both components, uploads, and copies and moves that failed, follow what a move or a rename took elsewhere.
+- In development, the media manager warns once when a `move` doesn't say what it made and something picked was lost to it.
+- What's dragged in `MediaManager` can be dropped anywhere in the open level that doesn't hold it already, not only on a group: in a group or a library gone into by resting on it, or from a search's results further down.
+- `fmClasses.mediaLibrary` rows and `fmClasses.mediaGrid` carry `data-drop-target`.
+- New text: `mediaMoveChooseLibrary`, `mediaShowMoved`. `mediaLibraries` also names the list of libraries in the move step.
+
 ## 0.2.0 (2026-11-28)
 
 - `MediaManager`, while browsed: several selected as in a file manager (click, Ctrl or ⌘, Shift, Ctrl+A, a long-press on touch), a selection bar with Move to… and Delete for all of them, and dragging what's selected onto a group or a step of the path to move it there, by mouse or touch; `disableDrag` turns dragging off.

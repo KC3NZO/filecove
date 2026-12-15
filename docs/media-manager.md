@@ -70,12 +70,32 @@ Each `MediaChoice` has the `asset` as listed (`meta` and all), its `section`, th
 While it's only browsed, as a library screen of your app is, what's selected is for acting on in place, as in a file manager:
 
 - **Selecting**: a click selects one, Ctrl or ⌘ adds or takes one out, Shift selects a range, Ctrl+A selects all that's shown, and Escape clears. A click still goes into a group, so a group is selected with those keys, or by the check it shows as the pointer is over it. On a touch screen, a long-press starts selecting, and every tap then adds or takes out.
-- **The selection bar** at the library's foot says how many, with Select all, **Edit fields…** (below), **Move to…** (the adapter's `move`, the library's levels to pick from) and **Delete** (the adapter's `delete`, asked about first, in place). Delete or Backspace asks too. Each shows only when every item selected allows it.
-- **Dragging** what's selected, or the item grabbed, onto a group, or onto a step of the path above, moves it there; a drag resting on a group goes into it. On a touch screen, it's a long-press and moving on. Pass **`disableDrag`** to turn dragging off, leaving Move to….
+- **The selection bar** at the library's foot says how many, with Select all, **Edit fields…** (below), **Move to…** (the adapter's `move`, the library's levels to pick from, and above them the other libraries that take the items, see [Moving between libraries](#moving-between-libraries)) and **Delete** (the adapter's `delete`, asked about first, in place). Delete or Backspace asks too. Each shows only when every item selected allows it.
+- **Dragging** what's selected, or the item grabbed, onto a group, or onto a step of the path above, moves it there; a drag resting on a group goes into it, where it can be dropped anywhere. Dropped on a library in the list of libraries, it goes into that library's root, where it takes the items, and a drag resting there opens the library, to drop it there or in one of its groups. On a touch screen, it's a long-press and moving on. Pass **`disableDrag`** to turn dragging off, leaving Move to….
 - What's selected is the level's: going elsewhere clears it. Your header `actions` get it as `choices`.
 - When your backend refuses some of a delete, report what went with `onEntryDone` and reject saying why (see [the adapter's `delete`](adapter.md#delete)): what went is gone at once, the rest are named under your message, and Delete tries only them again.
 
 **Resolve your adapter's `move` with the entries as they now are** (`{ entries }`, or each through `onEntryDone(entry, made)`; see [Copying, moving, the trash and undo](copy-move-trash-undo.md)). It's how a pick follows its asset to where it went: without them, a pick of an asset moved, or in a group moved, is taken out, as its id may have changed, and a warning says so in development.
+
+Once a move is done, a notice over the library says where the items went, with **Show** to go there; the user stays where they were.
+
+### Moving between libraries
+
+A photo uploaded into Images that belongs in Product images can be moved there, by Move to… or by dragging, keeping its id, its properties and where it's used as far as your backend keeps them. It's your adapter's `move` with the other library's `rootId`, or a group in it, as `targetId`; nothing is downloaded or uploaded.
+
+- **A library takes from every other of its `kind` served by the same adapter object**, unless either is `readOnly`. Another kind, or another adapter, is never taken, so libraries that should exchange items have to share one adapter object rather than each having its own.
+- **`importFrom`** narrows it, by library id, as a [section's does](sections.md):
+
+```tsx
+{ id: "logos", label: "Logos", kind: "image", rootId: "logos", importFrom: false }                     // from nowhere else
+{ id: "products", label: "Product images", kind: "image", rootId: "products", importFrom: { allow: ["images"] } }
+```
+
+- **Groups** go along with everything in them, where the library's `createGroups` doesn't say no at that level.
+- **`acceptUploads` isn't asked**, as it's about files from outside. Refuse what can't go by rejecting with an `Error`, whose message shows in the panel, everything that didn't go staying where it was.
+- **Ids have to be unique across the libraries of an adapter**, as `targetId` is all that says which one an item goes into. Put the library in the id of each root and group when your backend's own could repeat (`product_images:42`).
+- **Resolve with each entry as the new library lists it.** With `processing` set, as when its sizes are made again there, it's followed there until it's done.
+- **A pick of it becomes one of the new library**, its values kept, and that library's `pickForm`, if it has one, then judges them.
 
 While the media manager takes picks, the selection is what's picked, and moving, deleting and changing fields stay one at a time, in an asset's view.
 
