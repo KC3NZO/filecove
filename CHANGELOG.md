@@ -2,7 +2,7 @@
 
 filecove follows [semantic versioning](https://semver.org). Below 1.0, a minor version (0.2.0) may change the API; a patch (0.1.1) never does.
 
-## Unreleased (0.3.0)
+## 0.3.0 (2026-12-15)
 
 - Moving between libraries in `MediaManager`: Move to…, in an asset's view and for what's selected, goes up to a list of the other libraries that take the items, and what's dragged can be dropped on a library in the list of libraries, going into its root, or rest on one to open it and be dropped there or in one of its groups. It's the adapter's `move` with the other library's root or group as the target; nothing is downloaded or uploaded, and no adapter member is added. What's picked of it becomes a pick of the library it went to, its values kept, and uploads and failed moves in the panels follow it.
 - **On by default**: a library takes from every other of its `kind` served by the same adapter object, so an app with several such libraries gets it on upgrading. `MediaSection.importFrom` (the file manager's `SectionImports`) narrows it, and `importFrom: false` turns it off for a library. A library with no groups, which offered no Move, offers it once another takes its items.
