@@ -46,6 +46,7 @@ import {
     mediaToolbarGroups,
     NO_GROUP_PICKS,
     pickFormOf,
+    takesFrom,
     uploadPlaceName,
     uploadPlaceOf,
     uploadWorksOf,
@@ -3229,11 +3230,12 @@ const MediaFrame = ({
             ? { parts: partsOf(carried).map(({ among, entries }) => ({ section, trail: [...among], entries })), grabbed }
             : null;
 
-    // What's dropped on a group or a step of the path goes into that level of the library open, by the
-    // move step's rules: never into one of them or below one, nor where they all are already, with a
-    // group among them only where the library says one can be, and not where the group, or the root as
-    // its listing says, says nothing can be written. It always moves, whatever keys are held, as a
-    // library holds an asset once; the backend has the final say.
+    // What's dropped on a group or a step of the path goes into that level of the library open, where it
+    // takes what's dragged from the library it was listed in (`takesFrom`), another one if the open one
+    // changed under the drag, and by the move step's rules: never into one of them or below one, nor
+    // where they all are already, with a group among them only where the library says one can be, and not
+    // where the group, or the root as its listing says, says nothing can be written. It always moves,
+    // whatever keys are held, as a library holds an asset once; the backend has the final say.
     const dropInto: DropInto = (dragged, _keys, targetSection, targetTrail) => {
         // The frame's own targets, whose ways are the groups as listed (`groupTargetOf`, `levelTargetAt`),
         // are the only ones of its section, so a way that isn't entries isn't one of them.
@@ -3250,15 +3252,20 @@ const MediaFrame = ({
         const targetId = target?.id ?? section.rootId;
         const entries = dragged.parts.flatMap((part) => part.entries);
         const ids = new Set(entries.map(({ id }) => id));
-        const sourceOf = (way: readonly FolderRef[]) => ({
-            id: way.at(-1)?.id ?? section.rootId,
-            name: way.at(-1)?.name ?? section.label,
+        // The folder a part was in, by its own library, whose root is what an empty way means.
+        const sourceOf = (part: (typeof dragged.parts)[number]) => ({
+            id: part.trail.at(-1)?.id ?? part.section.rootId,
+            name: part.trail.at(-1)?.name ?? part.section.label,
         });
 
         if (
-            dragged.parts.some((part) => part.adapter !== sectionAdapter) ||
+            dragged.parts.some((part) => {
+                const from = sectionsById.get(part.section.id);
+
+                return !from || part.adapter !== sectionAdapter || !takesFrom(section, from, part.entries, adapter);
+            }) ||
             into.some(({ id }) => ids.has(id)) ||
-            dragged.parts.every((part) => sourceOf(part.trail).id === targetId) ||
+            dragged.parts.every((part) => sourceOf(part).id === targetId) ||
             (entries.some(isGroup) && !(groupRule(section, target ?? null) ?? true)) ||
             !allows("write", target?.permissions, !target && !inGroup ? state?.permissions : undefined)
         ) {
@@ -3271,7 +3278,7 @@ const MediaFrame = ({
                 const first = shownEntries.findIndex(({ id }) => ids.has(id));
                 const focused = !!panelRef.current?.contains(document.activeElement);
                 const sent = queueMoves(
-                    dragged.parts.map((part) => ({ source: sourceOf(part.trail), entries: part.entries })),
+                    dragged.parts.map((part) => ({ source: sourceOf(part), entries: part.entries })),
                     into,
                 );
 
