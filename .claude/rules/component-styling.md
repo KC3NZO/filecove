@@ -86,7 +86,7 @@ The stylesheets' class names are hashed and change from build to build, so an ap
 - Dialogs (the kit's `Dialog`) take the window's `--_fm-background` with a `--_fm-divider` outline, so their edge shows against a dark backdrop where a shadow doesn't. A view inside a dialog, like the transfer picker's folder list, sits on `--_fm-surface`, so a dialog is laid out like the window: chrome on the background, view on the surface.
 - Dialog buttons other than the main action are `color="inherit"`, so only the one that does the work is accented.
 - Menus take `--_fm-menu` with a shadow.
-- The notice over the content (`notice-bar.tsx`, see `undo.md`) takes `--_fm-notice` and `--_fm-notice-text`, dark in the light and light in the dark, its buttons `inherit`.
+- The notice over the content (`components/notice/notice-bar.tsx`, see `undo.md`) takes `--_fm-notice` and `--_fm-notice-text`, dark in the light and light in the dark, its buttons `inherit`.
 - Text only screen readers read takes `util.visuallyHidden` (`styles/util.module.css`).
 
 ## Stacking

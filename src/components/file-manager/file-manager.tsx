@@ -95,6 +95,7 @@ import { DEFAULT_ZOOM, canZoom, sameZoom, zoomScale, zoomedBy } from "../../util
 import RootProviders from "../ui/root-providers";
 import DownloadPanel from "../downloads/download-panel";
 import DragPreview from "../drag/drag-preview";
+import NoticeBar from "../notice/notice-bar";
 import TransferPanel from "../transfers/transfer-panel";
 import Backdrop from "../ui/backdrop";
 import UploadPanel from "../uploads/upload-panel";
@@ -118,7 +119,6 @@ import HeaderBar from "./header-bar/header-bar";
 import PathBar from "./header-bar/path-bar";
 import PathField from "./header-bar/path-field";
 import SearchField from "./header-bar/search-field";
-import NoticeBar from "./notice-bar";
 import PropertiesPane from "./properties-pane";
 import Sidebar from "./sidebar/sidebar";
 
@@ -188,6 +188,7 @@ import type {
     ZoomStep,
 } from "../../types";
 import type { TransferEnded, TransferOutcome } from "../../store/transfer-queue";
+import type { Notice } from "../notice/notice-bar";
 import type { MenuState } from "./context-menu/context-menu";
 import type { DeleteDialogState, DeleteRequest } from "./dialogs/delete-dialog";
 import type { NameDialogState, NameRequest } from "./dialogs/name-dialog";
@@ -196,7 +197,6 @@ import type { PreviewDialogState, PreviewFile, PreviewRequest } from "./dialogs/
 import type { RestoreDialogState, RestoreRequest } from "./dialogs/restore-dialog";
 import type { TransferDialogState, TransferRequest } from "./dialogs/transfer-dialog";
 import type { UploadDialogState, UploadRequest } from "./dialogs/upload-dialog";
-import type { Notice } from "./notice-bar";
 import type { UndoItems } from "./sidebar/main-menu";
 
 // The root element's own attributes, which go on it as on a component library's root, so an `id`,

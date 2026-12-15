@@ -3,7 +3,7 @@ paths:
   - "src/utils/trash.ts"
   - "src/utils/transfer.ts"
   - "src/utils/undo.ts"
-  - "src/components/file-manager/notice-bar.tsx"
+  - "src/components/notice/notice-bar.tsx"
   - "src/components/file-manager/properties-pane.tsx"
   - "src/components/properties/properties-panel.tsx"
   - "src/types/properties.ts"
